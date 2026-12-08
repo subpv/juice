@@ -4,6 +4,8 @@ name: Desktop apps
 on:
   push:
     tags: ['desktop-v*']
+    branches: ['claude/**']
+    paths: ['.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +14,8 @@ on:
 permissions:
   contents: write
 env:
-  V: ${{ github.event.inputs.version || github.ref_name }}
+  # a push of this file on a branch builds the version below; tags and manual runs name their own
+  V: ${{ github.event.inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '0.6.5' }}
 jobs:
   windows:
     runs-on: windows-latest
