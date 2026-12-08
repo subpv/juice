@@ -5,7 +5,6 @@ import {
   AuthError, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
-import { attach, deckOf, eqOn, now as fxNow, resume as fxResume, topFreq } from './fx';
 import { isDownloaded, localCovers, localUrl, online } from './offline';
 import type { Playlist, Repeat, Track, Transition, UploadMeta, View } from './types';
 
@@ -220,7 +219,6 @@ class Player {
       if (!this.fading && !this.ramping) this.audio.volume = this.level(this.current.value);
     });
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
-    effect(() => { if (eqOn.value) { attach(this.audio); fxResume(); } });
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
     // remember what was playing so the app comes back where you left off
@@ -298,14 +296,8 @@ class Player {
     const inc = new Audio();
     inc.preload = 'auto';
     inc.volume = 0;
-    const fx = tr.style === 'filter' || tr.style === 'echo';
-    // effects need the Web Audio graph; if it can't be built we simply fall back to a smooth fade
-    const dOut = fx || eqOn.value ? attach(out) : null;
-    const dIn = fx || eqOn.value ? attach(inc) : null;
-    const style = fx && !(dOut && dIn) ? 'fade' : tr.style;
     const go = (src: string) => {
       inc.src = src;
-      if (dIn && style === 'filter') { dIn.filter.frequency.value = 300; }
       inc.play().then(() => {
         // hand over: the new element becomes the player, the old one fades away
         const curT = this.current.value;
@@ -314,33 +306,14 @@ class Player {
         this.loadTok++;
         const nextT = this.current.value;
         const secs = Math.max(1, x);
-        if (dOut && dIn) {
-          const t = fxNow(), top = topFreq();
-          if (style === 'filter') { // out: low-pass closes down; in: opens up from muffled
-            dOut.filter.frequency.cancelScheduledValues(t); dOut.filter.frequency.setValueAtTime(top, t);
-            dOut.filter.frequency.exponentialRampToValueAtTime(180, t + secs * 0.9);
-            dIn.filter.frequency.cancelScheduledValues(t); dIn.filter.frequency.setValueAtTime(300, t);
-            dIn.filter.frequency.exponentialRampToValueAtTime(top, t + secs);
-          } else if (style === 'echo') { // out: dry signal drops fast and an echo tail rings out
-            dOut.send.gain.cancelScheduledValues(t); dOut.send.gain.setValueAtTime(0.8, t);
-            dOut.send.gain.linearRampToValueAtTime(0, t + secs);
-            dOut.gain.gain.cancelScheduledValues(t); dOut.gain.gain.setValueAtTime(1, t);
-            dOut.gain.gain.linearRampToValueAtTime(0, t + secs * 0.25);
-          }
-        }
         const t0 = performance.now(), ms = secs * 1000;
         const step = () => {
           const k = Math.min(1, (performance.now() - t0) / ms);
-          if (style === 'echo') {
-            inc.volume = this.level(nextT) * Math.sin(Math.min(1, k * 1.6) * Math.PI / 2);
-            out.volume = this.level(curT); // the dry fade-out happens on the deck gain, so the echo keeps its level
-          } else {
-            inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
-            out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
-          }
+          inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
+          out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
           if (k < 1) return void setTimeout(step, 50);
           out.pause();
-          setTimeout(() => { out.removeAttribute('src'); out.load(); }, style === 'echo' ? 1500 : 0);
+          out.removeAttribute('src'); out.load();
           this.fading = false;
           inc.volume = this.level(this.current.value);
         };

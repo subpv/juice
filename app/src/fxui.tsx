@@ -1,5 +1,4 @@
 import { signal } from '@preact/signals';
-import { EQ_LABELS, EQ_PRESETS, eqGains, eqOn } from './fx';
 import { playlists, setPlaylistTransition } from './store';
 import type { TransitionStyle } from './types';
 
@@ -42,37 +41,6 @@ export function TransitionSheet() {
         <p class="muted small">Needs songs longer than three times the length.</p>
         <div class="dlg-actions"><button type="button" class="pill" onClick={close}>Done</button></div>
       </div>
-    </div>
-  );
-}
-
-export function EqPanel() {
-  const g = eqGains.value;
-  return (
-    <div class="eqpanel">
-      <div class="setrow">
-        <div><span>Equaliser</span><span class="muted small">Shape the sound: bass, vocals, treble.</span></div>
-        <button class={'switch' + (eqOn.value ? ' on' : '')} role="switch" aria-checked={eqOn.value} aria-label="Equaliser" onClick={() => (eqOn.value = !eqOn.value)}><i /></button>
-      </div>
-      {eqOn.value && (
-        <>
-          <div class="chips">
-            {Object.entries(EQ_PRESETS).map(([name, v]) => (
-              <button class={'chip' + (v.every((x, i) => x === g[i]) ? ' on' : '')} onClick={() => (eqGains.value = [...v])}>{name}</button>
-            ))}
-          </div>
-          <div class="eqbands">
-            {g.map((v, i) => (
-              <label class="eqband" key={i}>
-                <span class="muted small">{EQ_LABELS[i]} Hz</span>
-                <input type="range" min={-12} max={12} step={1} value={v} style={{ '--p': `${((v + 12) / 24) * 100}%` }}
-                  onInput={(e) => { const n = [...g]; n[i] = Number((e.target as HTMLInputElement).value); eqGains.value = n; }} />
-                <span class="small eqval">{v > 0 ? '+' : ''}{v}</span>
-              </label>
-            ))}
-          </div>
-        </>
-      )}
     </div>
   );
 }

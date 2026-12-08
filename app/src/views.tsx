@@ -13,7 +13,7 @@ import { checkForUpdate } from './update';
 import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
-import { EqPanel, transitionFor } from './fxui';
+import { transitionFor } from './fxui';
 import { crossfadeSecs } from './store';
 import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
@@ -317,7 +317,6 @@ export function Settings() {
           <div><span>Even out volume</span><span class="muted small">Quiets very loud songs so you don’t have to touch the volume.</span></div>
           <button class={'switch' + (player.normalize.value ? ' on' : '')} role="switch" aria-checked={player.normalize.value} aria-label="Even out volume" onClick={() => (player.normalize.value = !player.normalize.value)}><i /></button>
         </div>
-        <EqPanel />
         <div class="setcol">
           <span>Crossfade</span>
           <div class="chips">
