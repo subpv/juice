@@ -7,7 +7,7 @@ import {
 import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt } from './util';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
@@ -119,17 +119,35 @@ export function Controls({ big }: { big?: boolean }) {
 }
 
 export function Seek() {
-  // while scrubbing, only move the knob; jump the audio once, when the finger lifts (no stutter)
-  const [scrub, setScrub] = useState<number | null>(null);
-  const pos = scrub ?? player.position.value, dur = player.duration.value || 1;
+  // Custom slider: big touch target, the knob follows the finger exactly, the audio jumps once on release.
+  const bar = useRef<HTMLDivElement>(null);
+  const [scrub, setScrub] = useState<number | null>(null); // 0..1 while dragging
+  const dur = player.duration.value;
+  const live = dur ? Math.min(1, player.position.value / dur) : 0;
+  const shown = scrub ?? live;
+  const ratioAt = (x: number) => {
+    const r = bar.current!.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (x - r.left) / r.width));
+  };
   return (
     <div class="seek">
-      <span class="muted small tnum">{fmt(pos)}</span>
-      <input type="range" min={0} max={dur} step={0.5} value={pos}
-        style={{ '--p': `${(pos / dur) * 100}%` }} aria-label="Seek"
-        onInput={(e) => setScrub(Number((e.target as HTMLInputElement).value))}
-        onChange={(e) => { player.seek(Number((e.target as HTMLInputElement).value)); setScrub(null); }} />
-      <span class="muted small tnum">{fmt(player.duration.value)}</span>
+      <span class="muted small tnum">{fmt(shown * dur)}</span>
+      <div
+        ref={bar} class={'scrubber' + (scrub !== null ? ' drag' : '')} role="slider" tabIndex={0}
+        aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(shown * dur)}
+        onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); setScrub(ratioAt(e.clientX)); buzz(6); }}
+        onPointerMove={(e) => { if (scrub !== null) setScrub(ratioAt(e.clientX)); }}
+        onPointerUp={(e) => { if (scrub === null) return; if (dur) player.seek(ratioAt(e.clientX) * dur); setScrub(null); }}
+        onPointerCancel={() => setScrub(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') player.seek(Math.min(dur, player.position.value + 5));
+          else if (e.key === 'ArrowLeft') player.seek(Math.max(0, player.position.value - 5));
+        }}
+      >
+        <div class="rail"><div class="fill" style={{ width: `${shown * 100}%` }} /></div>
+        <div class="knob" style={{ left: `${shown * 100}%` }}>{scrub !== null && <span class="bubble">{fmt(shown * dur)}</span>}</div>
+      </div>
+      <span class="muted small tnum">{fmt(dur)}</span>
     </div>
   );
 }
@@ -158,7 +176,7 @@ function growFromMini(el: HTMLElement | null) {
 /** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
 const drag = { x: 0, y: 0, dx: 0, dy: 0, t: 0, on: false, axis: '' };
 const dragStart = (e: PointerEvent) => {
-  if ((e.target as HTMLElement).closest('input,button')) return;
+  if ((e.target as HTMLElement).closest('input,button,.scrubber')) return;
   Object.assign(drag, { x: e.clientX, y: e.clientY, dx: 0, dy: 0, t: Date.now(), on: true, axis: '' });
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 };
