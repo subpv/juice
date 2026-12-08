@@ -161,19 +161,16 @@ export function Collection() {
           <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
           <h1>{title}</h1>
           <span class="muted small">{meta.join(' · ')}</span>
-          <div class="row"><PlayAll list={list} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{v.kind === 'artist' && list.length > 0 && (
+          <div class="row"><PlayAll list={list} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{pl && pl.id !== 'liked' && (<>
+            <button class="iconbtn" aria-label="Rename playlist" title="Rename playlist" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}><I.Pencil size={20} /></button>
+            <button class="iconbtn danger" aria-label="Delete playlist" title="Delete playlist" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}><I.Trash size={20} /></button>
+          </>)}{v.kind === 'artist' && list.length > 0 && (
             <button class="iconbtn" aria-label="Change artist picture" title="Change artist picture" onClick={() => (editing.value = { kind: 'artist', tracks: list, key: v.key, name: title })}><I.Pencil size={20} /></button>
           )}{v.kind === 'album' && list.length > 0 && (
             <button class="iconbtn" aria-label="Edit album and cover" title="Edit album and cover" onClick={() => (editing.value = { kind: 'album', tracks: list })}><I.Pencil size={20} /></button>
           )}</div>
         </div>
       </section>
-      {pl && pl.id !== 'liked' && (
-        <p class="small">
-          <button class="link" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
-          <button class="link danger" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
-        </p>
-      )}
       {v.kind === 'artist' && (
         <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>
       )}

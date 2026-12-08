@@ -244,7 +244,7 @@ export class HttpBackend implements Backend {
   async savePlaylist(p: Playlist) {
     await this.req(`/api/playlists/${encodeURIComponent(p.id)}`, {
       method: 'PUT',
-      body: JSON.stringify({ name: p.name, trackIds: p.trackIds }),
+      body: JSON.stringify({ name: p.name, trackIds: p.trackIds, transition: p.transition }),
     });
   }
   async deletePlaylist(id: string) {

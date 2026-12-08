@@ -5,8 +5,9 @@ import {
   AuthError, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
+import { attach, deckOf, eqOn, now as fxNow, resume as fxResume, topFreq } from './fx';
 import { isDownloaded, localCovers, localUrl, online } from './offline';
-import type { Playlist, Repeat, Track, UploadMeta, View } from './types';
+import type { Playlist, Repeat, Track, Transition, UploadMeta, View } from './types';
 
 export const session = signal<Session | null>(loadSession());
 export const tracks = signal<Track[]>([]);
@@ -209,6 +210,7 @@ class Player {
       if (!this.fading && !this.ramping) this.audio.volume = this.level(this.current.value);
     });
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
+    effect(() => { if (eqOn.value) { attach(this.audio); fxResume(); } });
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
     // remember what was playing so the app comes back where you left off
@@ -323,7 +325,10 @@ class Player {
     } catch { /* ignore corrupt state */ }
   }
 
-  playList(list: Track[], start = 0) {
+  /** Playlist the queue came from (its DJ transition applies); null for anything else. */
+  source: string | null = null;
+  playList(list: Track[], start = 0, source: string | null = null) {
+    this.source = source;
     this.original = list;
     const q = this.shuffle.value ? this.shuffled(list, list[start]) : list;
     this.queue.value = q;

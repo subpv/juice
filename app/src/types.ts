@@ -19,10 +19,15 @@ export interface Track {
   rev?: number; // set once tags/cover were edited
 }
 
+export type TransitionStyle = 'fade' | 'filter' | 'echo';
+/** DJ-style change from one song to the next inside a playlist. No transition = the app-wide crossfade setting. */
+export interface Transition { style: TransitionStyle; secs: number }
+
 export interface Playlist {
   id: string;
   name: string;
   trackIds: string[];
+  transition?: Transition;
 }
 
 export type Repeat = 'off' | 'all' | 'one';

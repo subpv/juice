@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEX
 `);
 
 try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
+try { db.exec('ALTER TABLE playlists ADD COLUMN transition TEXT'); } catch { /* column exists */ }
 for (const c of ['lufs REAL', 'lufsTried INTEGER']) try { db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`); } catch { /* column exists */ }
 for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
 
@@ -776,12 +777,14 @@ async function api(req: Req, res: Res, url: URL) {
   }
 
   if (p === '/api/playlists' && m === 'GET')
-    return json(res, 200, all('SELECT id,name,trackIds FROM playlists WHERE user=?', user).map((r) => ({ id: r.id, name: r.name, trackIds: JSON.parse(r.trackIds) })));
+    return json(res, 200, all('SELECT id,name,trackIds,transition FROM playlists WHERE user=?', user).map((r) => ({ id: r.id, name: r.name, trackIds: JSON.parse(r.trackIds), transition: r.transition ? JSON.parse(r.transition) : undefined })));
   mm = p.match(/^\/api\/playlists\/([^/]+)$/);
   if (mm && m === 'PUT') {
     const b = await readJson(req);
-    run('INSERT INTO playlists(user,id,name,trackIds) VALUES(?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds',
-      user, decodeURIComponent(mm[1]), String(b.name ?? 'Playlist'), JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : []));
+    const tr = b.transition && ['fade', 'filter', 'echo'].includes(b.transition.style)
+      ? JSON.stringify({ style: b.transition.style, secs: Math.max(1, Math.min(15, Number(b.transition.secs) || 6)) }) : null;
+    run('INSERT INTO playlists(user,id,name,trackIds,transition) VALUES(?,?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds,transition=excluded.transition',
+      user, decodeURIComponent(mm[1]), String(b.name ?? 'Playlist'), JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : []), tr);
     return json(res, 200, { ok: true });
   }
   if (mm && m === 'DELETE') { run('DELETE FROM playlists WHERE user=? AND id=?', user, decodeURIComponent(mm[1])); return json(res, 200, { ok: true }); }

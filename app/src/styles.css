@@ -470,3 +470,9 @@ img{-webkit-user-drag:none;user-drag:none}
 .track .rowhandle{width:32px;height:44px}
 .track.dragging{background:var(--hover);box-shadow:0 8px 24px #000a;position:relative}
 @media (max-width:800px){.track.hasHandle{grid-template-columns:32px 44px 1fr 28px 28px 28px;gap:8px}}
+.iconbtn.danger{color:#ff7b86}
+@media (max-width:800px){
+  .herotext .row{justify-content:center;gap:8px}
+  .herotext .row .pill{padding-left:16px;padding-right:16px}
+  .iconbtn{width:42px;height:42px}
+}
