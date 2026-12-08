@@ -206,9 +206,6 @@ export function Collection() {
           )}</div>
         </div>
       </section>
-      {v.kind === 'artist' && (
-        <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>
-      )}
       <TrackList list={list} playlistId={pl?.id} />
     </>
   );
