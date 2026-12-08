@@ -31,6 +31,7 @@ Apps → Discover Apps → **Custom App**:
 | Image repository / tag | `ghcr.io/<you>/juice` / `latest` (or `juice` / `latest`) |
 | Environment variables | `JUICE_USERS` = `yourname:your-password` (admin account(s), `name:pw;name2:pw2`) |
 | | `JUICE_INVITE_CODE` = your invite code (people sign up in the app with it; leave unset to disable sign-up) |
+| | `JUICE_MAX_USERS` = max accounts in total, e.g. `2` for you + one friend (default 5) |
 | | `JUICE_MAX_UPLOAD_MB` = optional upload cap in MB (default: no limit) |
 | Port | container `8080` → node port `30080` (any free port) |
 | Storage 1 | Host Path: your `music` dataset → mount path `/music` |
@@ -52,3 +53,11 @@ Notes
 - Browser: https://juice.maidev.dk
 - Android / Windows / Fedora apps: enter `https://juice.maidev.dk`, then sign in or "Create account with invite code".
 - Backups: snapshot the `music` and `data` datasets.
+
+## Security notes (private use)
+- Everything except the login screen needs an account: track list, streaming, covers, uploads, playlists.
+- Joining needs the invite code **and** a free slot (`JUICE_MAX_USERS`). After your friend has joined, remove `JUICE_INVITE_CODE`
+  from the app config to switch sign-up off completely.
+- Login and invite-code guesses are rate-limited (10 tries / 10 min per address). Sign-out revokes the login token.
+- Public on purpose: the website/app code and the APK (`/app/juice.apk`). They contain no music and no secrets.
+- All accounts share one library and can edit/delete any song. Only give accounts to people you trust.

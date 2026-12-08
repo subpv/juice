@@ -14,6 +14,7 @@ const PORT = Number(process.env.PORT ?? 8080);
 const MUSIC = path.resolve(process.env.JUICE_MUSIC_DIR ?? '/music');
 const DATA = path.resolve(process.env.JUICE_DATA_DIR ?? '/data');
 const WEB = path.resolve(process.env.JUICE_WEB_DIR ?? './web');
+const APK_DIR = path.resolve(process.env.JUICE_APK_DIR ?? './apk'); // juice.apk + latest.json, baked in by the release build
 // Unlimited unless JUICE_MAX_UPLOAD_MB is set to a positive number.
 const MAX_UPLOAD = Number(process.env.JUICE_MAX_UPLOAD_MB) > 0 ? Number(process.env.JUICE_MAX_UPLOAD_MB) * 1024 * 1024 : Infinity;
 const TOKEN_TTL = 180 * 24 * 3600 * 1000;
@@ -31,6 +32,8 @@ for (const e of (process.env.JUICE_USERS ?? '').split(';').map((s) => s.trim()).
 }
 // Sign-up is only possible with this code (JUICE_INVITE_CODE). Unset = sign-up disabled.
 const INVITE = process.env.JUICE_INVITE_CODE ?? '';
+// Hard cap on accounts (env users + signed-up users). Even a leaked invite code can't create more.
+const MAX_USERS = Number(process.env.JUICE_MAX_USERS) > 0 ? Number(process.env.JUICE_MAX_USERS) : 5;
 if (!USERS.size && !INVITE) {
   console.error('No users configured. Set JUICE_USERS="name:password" and/or JUICE_INVITE_CODE.');
   process.exit(1);
@@ -302,7 +305,7 @@ async function api(req: Req, res: Res, url: URL) {
   const p = url.pathname;
   const m = req.method ?? 'GET';
 
-  if (p === '/api/health') return json(res, 200, { ok: true, signup: !!INVITE });
+  if (p === '/api/health') return json(res, 200, { ok: true });
 
   if (p === '/api/auth/login' && m === 'POST') {
     const ip = clientIp(req);
@@ -330,6 +333,8 @@ async function api(req: Req, res: Res, url: URL) {
       fails.set('reg:' + ip, { n: (f && Date.now() - f.t < 10 * 60e3 ? f.n : 0) + 1, t: Date.now() });
       return json(res, 403, { error: 'invalid invite code' });
     }
+    const total = USERS.size + (get('SELECT COUNT(*) n FROM users')!.n as number);
+    if (total >= MAX_USERS) return json(res, 403, { error: 'this server is full – no more accounts allowed' });
     const name = String(username).trim().toLowerCase();
     if (!/^[a-z0-9_.-]{3,24}$/.test(name)) return json(res, 400, { error: 'username: 3-24 letters, digits, . _ -' });
     if (String(password).length < 8) return json(res, 400, { error: 'password must be at least 8 characters' });
@@ -341,6 +346,12 @@ async function api(req: Req, res: Res, url: URL) {
 
   const user = authUser(req, url);
   if (!user) return json(res, 401, { error: 'unauthorized' });
+
+  if (p === '/api/auth/logout' && m === 'POST') {
+    const h = req.headers.authorization;
+    run('DELETE FROM sessions WHERE token=?', h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') ?? '');
+    return json(res, 200, { ok: true });
+  }
 
   if (p === '/api/tracks' && m === 'GET') return json(res, 200, all('SELECT * FROM tracks ORDER BY artist, album, discNo, trackNo, title').map(trackJson));
   if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
@@ -406,6 +417,18 @@ async function web(req: Req, res: Res, url: URL) {
   sendFile(req, res, f, WEB_MIME[path.extname(f)] ?? 'application/octet-stream', st);
 }
 
+// Public (no login): the Android app checks /app/latest.json and downloads /app/juice.apk to update itself.
+async function appFiles(req: Req, res: Res, url: URL) {
+  const name = url.pathname.slice('/app/'.length);
+  if (name !== 'latest.json' && name !== 'juice.apk') return json(res, 404, { error: 'not found' });
+  const f = path.join(APK_DIR, name);
+  const st = await fsp.stat(f).catch(() => null);
+  if (!st) return json(res, 404, { error: 'no release bundled' });
+  const mime = name.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/json';
+  if (name.endsWith('.json')) res.setHeader('Cache-Control', 'no-store');
+  sendFile(req, res, f, mime, st);
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
@@ -415,6 +438,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
+    else if (url.pathname.startsWith('/app/')) await appFiles(req, res, url);
     else await web(req, res, url);
   } catch (e) {
     console.error(req.method, url.pathname, e);
@@ -422,7 +446,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; // large uploads
-server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'}`));
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'} maxUsers=${MAX_USERS}`));
 
 rescan().catch(console.error);
 setInterval(() => rescan().catch(console.error), 15 * 60e3);

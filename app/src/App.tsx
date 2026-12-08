@@ -3,6 +3,7 @@ import { PlayerBar, Sheet } from './components';
 import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { refresh, session, toast, view } from './store';
+import { checkForUpdate, dismissUpdate, installUpdate, update } from './update';
 
 const NAV = [
   ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
@@ -10,7 +11,7 @@ const NAV = [
 ] as const;
 
 export function App() {
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
   if (!session.value) return <Login />;
   const v = view.value;
   const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name;
@@ -34,6 +35,13 @@ export function App() {
         {v.name === 'settings' && <Settings />}
         {v.name === 'collection' && <Collection />}
       </main>
+      {update.value && (
+        <div class="updatebar">
+          <span>Juice {update.value.version} is available{update.value.notes ? ` – ${update.value.notes}` : ''}</span>
+          <button class="pill small" onClick={installUpdate}>Update</button>
+          <button class="link" onClick={dismissUpdate}>Later</button>
+        </div>
+      )}
       <PlayerBar />
       <Sheet />
       {toast.value && <div class="toast">{toast.value}</div>}

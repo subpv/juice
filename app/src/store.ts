@@ -25,6 +25,8 @@ export function showToast(msg: string) {
 }
 
 export function logout() {
+  const s = session.value;
+  if (s?.mode === 'server') fetch(`${s.serverUrl}/api/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${s.token}` } }).catch(() => {});
   player.stop();
   saveSession(null);
   session.value = null;

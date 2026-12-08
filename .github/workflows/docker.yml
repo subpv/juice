@@ -1,4 +1,4 @@
-name: Build image
+name: Build edge image
 on:
   push:
     branches: [main, 'claude/**']
@@ -17,5 +17,5 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/juice:latest
+          tags: ghcr.io/${{ github.repository_owner }}/juice:edge
           platforms: linux/amd64

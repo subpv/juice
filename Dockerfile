@@ -11,10 +11,12 @@ RUN cd app && npx vite build
 RUN cd server && npm run build
 
 FROM node:22-alpine
-ENV NODE_ENV=production JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
+ENV NODE_ENV=production JUICE_APK_DIR=/app/apk JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
 WORKDIR /app
 COPY --from=build /src/server/dist/server.mjs server.mjs
 COPY --from=build /src/app/dist web
+# release builds put juice.apk + latest.json in apk/ (a .keep file keeps the folder in plain builds)
+COPY apk /app/apk
 VOLUME ["/music", "/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
