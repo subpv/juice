@@ -234,3 +234,13 @@ img{-webkit-user-drag:none;user-drag:none}
   .nav button{min-height:46px;justify-content:center}
   .nav button.active span{font-size:10px;font-weight:700}
 }
+
+/* now-playing "Up next" pill */
+.nowplaying .upnext{display:flex;align-items:center;gap:10px;width:100%;max-width:360px;margin-top:6px;padding:13px 16px;border-radius:16px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  color:var(--text);font-weight:700;font-size:15px;text-decoration:none;transition:transform .15s var(--ease),background .2s}
+.nowplaying .upnext:active{transform:scale(.97);background:rgba(255,255,255,.12)}
+.nowplaying .upnext svg{color:var(--accent)}
+.nowplaying .upnext span{flex:1;text-align:left}
+.nowplaying .upnext b{min-width:26px;padding:2px 8px;border-radius:999px;background:var(--accent);color:#000;font-size:13px;text-align:center}
+.nowplaying .upnext i{font-style:normal;color:var(--muted);font-size:18px;line-height:1;transform:translateY(2px)}

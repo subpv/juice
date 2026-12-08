@@ -213,7 +213,12 @@ export function PlayerBar() {
           </div>
           <Seek />
           <Controls big />
-          <button class="link small" onClick={() => (queueOpen.value = true)}><I.Queue size={16} /> Up next ({Math.max(0, player.queue.value.length - player.index.value - 1)})</button>
+          <button class="upnext" onClick={() => (queueOpen.value = true)}>
+            <I.Queue size={20} />
+            <span>Up next</span>
+            <b>{Math.max(0, player.queue.value.length - player.index.value - 1)}</b>
+            <i aria-hidden="true">⌃</i>
+          </button>
         </div>
       )}
     </>
