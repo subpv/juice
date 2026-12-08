@@ -15,6 +15,7 @@ const NAV = [
 ] as const;
 
 const online = signal(navigator.onLine);
+let prevTab = 0;
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
@@ -109,6 +110,9 @@ export function App() {
   if (!session.value) return <Login />;
   const v = view.value;
   const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name;
+  const tabIdx = Math.max(0, NAV.findIndex(([n]) => n === active));
+  const dir = tabIdx === prevTab ? 0 : tabIdx > prevTab ? 1 : -1;
+  prevTab = tabIdx;
   return (
     <div class="shell">
       <nav class="nav">
@@ -122,7 +126,7 @@ export function App() {
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — songs from your server can’t load</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
-      <main class={'main' + (v.name === 'collection' ? ' push' : '')} key={v.name === 'collection' ? v.kind + v.key : v.name}>
+      <main class={'main' + (v.name === 'collection' ? ' push' : '')} style={{ '--dx': `${dir * 36}px` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
         {v.name === 'artists' && <Artists />}

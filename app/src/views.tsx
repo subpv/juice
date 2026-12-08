@@ -69,8 +69,8 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
   if (!groups.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="grid">
-      {groups.map(([name, list]) => (
-        <button class="card" style={{ '--i': 0 }} onClick={() => (view.value = { name: 'collection', kind, key: name })}>
+      {groups.map(([name, list], i) => (
+        <button class="card" style={{ '--i': Math.min(i, 12) }} onClick={() => (view.value = { name: 'collection', kind, key: name })}>
           <Cover src={list.find((t) => t.cover)?.cover} round={kind === 'artist'} />
           <div class="title">{name}</div>
           <div class="muted small">{kind === 'album' ? list[0].artist : `${list.length} songs`}</div>

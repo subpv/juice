@@ -139,6 +139,23 @@ const nowClosing = signal(false);
 export const sleepMenu = signal(false);
 export const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
+/** The big cover grows out of the mini-player cover (shared-element feel). */
+function growFromMini(el: HTMLElement | null) {
+  if (!el || el.dataset.flip) return;
+  el.dataset.flip = '1';
+  const mini = document.querySelector('.playerbar .np .cover') as HTMLElement | null;
+  if (!mini || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const from = mini.getBoundingClientRect(), to = el.getBoundingClientRect();
+  const ty = new DOMMatrix(getComputedStyle(el).transform).f; // the entrance animation may already have moved it a bit
+  const s = from.width / to.width;
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top - ty + to.height / 2);
+  el.animate(
+    [{ transform: `translate(${dx}px,${dy}px) scale(${s})`, opacity: 0.9 }, { transform: 'none', opacity: 1 }],
+    { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' },
+  );
+}
+
 /** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
 const drag = { x: 0, y: 0, dx: 0, dy: 0, t: 0, on: false, axis: '' };
 const dragStart = (e: PointerEvent) => {
@@ -257,13 +274,13 @@ export function PlayerBar() {
         <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}
           onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
           <button class="icon close" aria-label="Close" onClick={closeNow}><I.Down size={28} /></button>
-          <div class={'npcover' + (player.playing.value ? ' playing' : '')} onDblClick={(e) => {
+          <div class={'npcover' + (player.playing.value ? ' playing' : '')} ref={growFromMini} onDblClick={(e) => {
             if (!liked.value.has(t.id)) toggleLike(t.id); else buzz(8);
             const h = document.createElement('div'); h.className = 'burst'; h.textContent = '♥';
             (e.currentTarget as HTMLElement).appendChild(h); setTimeout(() => h.remove(), 700);
           }}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">
-            <div><div class="title big">{t.title}</div><div class="muted">{t.artist} · {t.album}</div></div>
+            <div key={t.id} class="swapin"><div class="title big">{t.title}</div><div class="muted">{t.artist} · {t.album}</div></div>
             <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart size={26} on={liked.value.has(t.id)} /></button>
           </div>
           <Seek />
