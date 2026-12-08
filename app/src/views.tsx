@@ -6,6 +6,7 @@ import {
 } from './store';
 import { DEFAULT_SERVER, login } from './api';
 import { signal } from '@preact/signals';
+import { readTags } from './tags';
 import { artistIndex, artistKey, byTrackNo, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useState } from 'preact/hooks';
@@ -110,6 +111,11 @@ export function Collection() {
           <button class="link danger" onClick={() => { if (confirm(`Delete “${pl!.name}”?`)) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
       )}
+      {v.kind === 'album' && (
+        <p class="muted small">
+          {[list[0]?.artist, (list[0]?.date ?? list[0]?.year)?.toString().slice(0, 10), list[0]?.genre, `${list.length} songs`].filter(Boolean).join(' · ')}
+        </p>
+      )}
       {v.kind === 'artist' && (
         <>
           <p class="muted small">{list.length} songs · {new Set(list.map((t) => t.album)).size} albums</p>
@@ -182,7 +188,8 @@ export function Login() {
 
 // ---- upload ---------------------------------------------------------------
 interface Item {
-  id: number; file: File; title: string; artist: string; album: string;
+  id: number; file: File; title: string; artist: string; artists: string[]; album: string;
+  year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean;
   state: 'ready' | 'uploading' | 'done' | 'error'; progress: number; msg?: string;
 }
 let seq = 0;
@@ -198,26 +205,41 @@ export function Upload() {
 
   const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const add = (files: FileList | File[]) => {
-    const fresh = [...files].filter((f) => f.type.startsWith('audio/') || AUDIO.test(f.name)).map<Item>((file) => {
+    const all = [...files];
+    const ok = all.filter((f) => f.type.startsWith('audio/') || AUDIO.test(f.name));
+    if (ok.length < all.length) showToast('Skipped files that are not audio');
+    const fresh = ok.map<Item>((file) => {
       const g = parseFilename(file.name);
-      const artist = preset || g.artist;
-      return { id: ++seq, file, title: g.title, artist: canonical(artist) ?? artist, album: '', state: 'ready', progress: 0 };
+      return { id: ++seq, file, title: g.title, artist: preset || g.artist, artists: [], album: '', state: 'ready', progress: 0, reading: true };
     });
-    if (fresh.length < [...files].length) showToast('Skipped files that are not audio');
     setItems((xs) => [...xs, ...fresh]);
+    // read ID3 / Vorbis / MP4 tags in the background and fill the form
+    fresh.forEach(async (it) => {
+      const t = await readTags(it.file);
+      const artist = preset || t.artist;
+      patch(it.id, {
+        reading: false, title: t.title, artist: canonical(artist) ?? artist, artists: t.artists,
+        album: t.album, year: t.year, date: t.date, genre: t.genre, trackNo: t.trackNo, discNo: t.discNo, cover: t.cover,
+      });
+    });
   };
   const send = async (it: Item) => {
     patch(it.id, { state: 'uploading', progress: 0, msg: undefined });
     try {
       const artist = canonical(it.artist) ?? it.artist.trim();
-      await uploadTrack(it.file, { title: it.title.trim(), artist, album: it.album.trim() || 'Singles' }, (f) => patch(it.id, { progress: f }));
+      const artists = (it.artists.length ? it.artists : [artist]).map((n) => canonical(n) ?? n);
+      artists[0] = artist;
+      await uploadTrack(it.file, {
+        title: it.title.trim(), artist, artists, album: it.album.trim() || 'Singles',
+        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, cover: it.cover,
+      }, (f) => patch(it.id, { progress: f }));
       patch(it.id, { state: 'done', progress: 1, artist });
     } catch (e) {
       patch(it.id, { state: 'error', msg: (e as Error).message });
     }
   };
-  const sendAll = async () => { for (const it of items) if (it.state === 'ready' || it.state === 'error') await send(it); };
-  const pending = items.filter((i) => i.state === 'ready' || i.state === 'error').length;
+  const sendAll = async () => { for (const it of items) if ((it.state === 'ready' || it.state === 'error') && !it.reading) await send(it); };
+  const pending = items.filter((i) => (i.state === 'ready' || i.state === 'error') && !i.reading).length;
 
   return (
     <>
@@ -237,22 +259,34 @@ export function Upload() {
           const locked = it.state === 'uploading' || it.state === 'done';
           return (
             <div class={'up ' + it.state} key={it.id}>
+              <div class="upmain">
+                <Cover src={it.cover} size={64} />
+                <div class="grow">
               <div class="fields">
                 <input placeholder="Title" value={it.title} disabled={locked} onInput={(e) => patch(it.id, { title: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Artist" list="artists" value={it.artist} disabled={locked} onInput={(e) => patch(it.id, { artist: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Album (optional)" value={it.album} disabled={locked} onInput={(e) => patch(it.id, { album: (e.target as HTMLInputElement).value })} />
               </div>
+              <div class="fields mini">
+                <input placeholder="Release date" value={it.date ?? ''} disabled={locked} onInput={(e) => { const d = (e.target as HTMLInputElement).value; patch(it.id, { date: d, year: parseInt(d) || undefined }); }} />
+                <input placeholder="Genre" value={it.genre ?? ''} disabled={locked} onInput={(e) => patch(it.id, { genre: (e.target as HTMLInputElement).value })} />
+                <input placeholder="Track #" inputMode="numeric" value={it.trackNo ?? ''} disabled={locked} onInput={(e) => patch(it.id, { trackNo: parseInt((e.target as HTMLInputElement).value) || undefined })} />
+              </div>
+                </div>
+              </div>
               <div class="small status">
                 {it.state === 'done' ? <span class="ok">✓ Added</span>
                   : it.state === 'error' ? <span class="err">{it.msg}</span>
+                  : it.reading ? <span class="muted">Reading tags…</span>
                   : match ? <span class="ok">Existing artist: {match}</span>
                   : it.artist.trim() ? <span class="muted">New artist “{it.artist.trim()}” will be created</span>
                   : <span class="muted">Artist will be read from the file</span>}
+                {it.artists.length > 1 && <span class="muted"> · feat. {it.artists.slice(1).join(', ')}</span>}
                 <span class="muted"> · {it.file.name}</span>
               </div>
               {it.state === 'uploading' && <div class="bar"><i style={{ width: `${it.progress * 100}%` }} /></div>}
               <div class="row">
-                {(it.state === 'ready' || it.state === 'error') && <button class="pill small" disabled={!it.title.trim()} onClick={() => send(it)}>{it.state === 'error' ? 'Retry' : 'Upload'}</button>}
+                {(it.state === 'ready' || it.state === 'error') && <button class="pill small" disabled={!it.title.trim() || it.reading} onClick={() => send(it)}>{it.state === 'error' ? 'Retry' : 'Upload'}</button>}
                 {it.state !== 'uploading' && <button class="link small" onClick={() => setItems((xs) => xs.filter((x) => x.id !== it.id))}>{it.state === 'done' ? 'Clear' : 'Remove'}</button>}
               </div>
             </div>

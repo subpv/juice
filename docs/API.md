@@ -32,5 +32,12 @@ There is no separate artist table the client must manage: an artist profile is e
   remove everything that is not a letter/digit. `Juice WRLD`, `juice wrld`, `JuiceWRLD` → one profile.
 - Upload: if `artist` is empty the server reads it from the file tags (ID3/Vorbis/MP4), then from `Artist - Title.ext`.
   If the key matches an existing artist the server stores the *existing* spelling.
-- Featured artists (`feat.`, `ft.`, `&`, `;`, `,` in the artist tag) are split into `artists[]`; `artist` stays the primary,
-  and the track appears on every credited artist's profile.
+- Featured artists: `artists[]` = tag artists, split only on `;`, `/`, `feat.`, `ft.`, `featuring`, `with` — never on `,` or `&`
+  (so "Tyler, The Creator" and "Earth, Wind & Fire" stay whole), plus any `(feat. X)` in the title. `artist` is the first entry.
+  The track appears on every credited artist's profile.
+
+## Tags
+The app reads ID3 / Vorbis / MP4 tags in the browser before upload (title, artist(s), album, release date, genre, track/disc no.,
+cover art) and sends them as overrides (`title,artist,artists(JSON),album,year,date,genre,trackNo,discNo`). The server must
+parse the same tags itself (authoritative; fills anything missing, extracts embedded cover art, reads real duration) and expose
+`date`, `genre`, `discNo` on tracks.

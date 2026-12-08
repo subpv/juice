@@ -7,7 +7,10 @@ export interface Track {
   album: string;
   duration: number; // seconds
   year?: number;
+  date?: string; // full release date as tagged (YYYY or YYYY-MM-DD)
+  genre?: string;
   trackNo?: number;
+  discNo?: number;
   cover?: string; // absolute URL or data URL
   url: string; // absolute streaming URL
 }
@@ -32,5 +35,12 @@ export type View =
 export interface UploadMeta {
   title: string;
   artist: string;
+  artists?: string[];
   album: string;
+  year?: number;
+  date?: string;
+  genre?: string;
+  trackNo?: number;
+  discNo?: number;
+  cover?: string; // local preview URL (demo mode only)
 }

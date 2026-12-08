@@ -13,6 +13,7 @@
   "dependencies": {
     "@jofr/capacitor-media-session": "^4.0.0",
     "@preact/signals": "^2.0.0",
+    "music-metadata": "^13.1.0",
     "preact": "^10.24.0"
   },
   "devDependencies": {
