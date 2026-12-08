@@ -5,7 +5,7 @@ import {
   session, startSession, tracks, trackById, view, logout,
 } from './store';
 import { DEFAULT_SERVER, login, register } from './api';
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
 import { feedbackOpen, platform } from './feedback';
@@ -21,14 +21,25 @@ const PlayAll = ({ list }: { list: Track[] }) => (
   </>
 );
 
+// derived lists are computed once per library change, not on every render
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const sortedSongs = computed(() => [...tracks.value].sort((a, b) => collator.compare(a.title, b.title)));
+const albumGroups = computed(() => groupBy(tracks.value, 'album'));
+const artistList = computed(() => artistIndex(tracks.value));
+
 export function Songs() {
-  const list = [...tracks.value].sort((a, b) => a.title.localeCompare(b.title));
+  const list = sortedSongs.value;
   return (
     <>
       <PageHead title="Songs"><PlayAll list={list} /></PageHead>
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}
       {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value ? <TrackList list={list} /> : (
-        <p class="muted empty">Your library is empty. Upload music to your server and pull to refresh.</p>
+        <div class="emptystate">
+          <img src="/favicon.svg" alt="" width="72" height="72" />
+          <h2>Your library is empty</h2>
+          <p class="muted">Add your first songs and they show up here.</p>
+          <button class="pill" onClick={() => (view.value = { name: 'upload' } as never)}><I.Up size={18} /> Upload music</button>
+        </div>
       )}
     </>
   );
@@ -48,9 +59,9 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
     </div>
   );
 }
-export const Albums = () => (<><PageHead title="Albums" /><Grid kind="album" groups={groupBy(tracks.value, 'album')} /></>);
+export const Albums = () => (<><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
 export function Artists() {
-  const list = artistIndex(tracks.value);
+  const list = artistList.value;
   return (
     <>
       <PageHead title="Artists" />
@@ -98,7 +109,7 @@ export function Collection() {
     list = (pl?.trackIds ?? []).map((id) => trackById.value.get(id)).filter(Boolean) as Track[];
   } else {
     const k = v.kind;
-    const art = k === 'artist' ? artistIndex(tracks.value).find((a) => a.key === v.key) : undefined;
+    const art = k === 'artist' ? artistList.value.find((a) => a.key === v.key) : undefined;
     if (art) title = art.name;
     list = (k === 'artist' ? art?.tracks ?? [] : tracks.value.filter((t) => t.album === v.key)).sort(v.kind === 'album' ? byTrackNo : (a, b) => a.album.localeCompare(b.album) || byTrackNo(a, b));
   }

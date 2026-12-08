@@ -259,3 +259,30 @@ img{-webkit-user-drag:none;user-drag:none}
 .track.armed::before{content:'⏭';position:absolute;left:-34px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--accent)}
 .qlist .qrow{translate:0 0}
 .playerbar{touch-action:none}
+
+/* ---- polish ---- */
+.ptr{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:50%;margin-left:-20px;width:40px;height:40px;border-radius:50%;background:var(--panel);
+  box-shadow:0 6px 20px #0008;display:grid;place-items:center;color:var(--accent);font-size:22px;z-index:25;opacity:0;transform:translateY(-60px);pointer-events:none;transition:transform .25s var(--ease),opacity .2s}
+.ptr.spin{opacity:1;transform:translateY(24px)}.ptr.spin span{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (min-width:801px){.ptr{display:none}}
+.npcover{position:relative}
+.burst{position:absolute;inset:0;display:grid;place-items:center;font-size:110px;color:#fff;pointer-events:none;animation:burst .7s var(--ease) both;text-shadow:0 6px 30px #0009}
+@keyframes burst{0%{transform:scale(.3);opacity:0}25%{transform:scale(1.15);opacity:1}100%{transform:scale(1.4);opacity:0}}
+.emptystate{display:grid;justify-items:center;gap:10px;text-align:center;padding:60px 20px;animation:rise .5s var(--ease) both}
+.emptystate img{opacity:.9;margin-bottom:6px}.emptystate h2{font-size:22px}.emptystate .pill{margin-top:10px}
+
+/* ---- smoothness ---- */
+/* long lists: only lay out / paint what is on screen */
+/* only the first rows animate in; animating hundreds of rows made scrolling choppy */
+.track:nth-child(n+15),.card:nth-child(n+13){animation:none}
+/* sub-pages (album/artist/playlist) slide in like a native screen */
+.main.push{animation:pushin .3s var(--ease)}
+@keyframes pushin{from{transform:translateX(28px);opacity:0}to{transform:none;opacity:1}}
+/* blur is expensive on phones: use a solid tinted bar there */
+@media (max-width:800px){
+  .playerbar{-webkit-backdrop-filter:none;backdrop-filter:none}
+  .scrim{backdrop-filter:none}
+}
+.playerbar,.nowplaying,.queue,.sheet{will-change:transform}
+.main{will-change:scroll-position;scroll-behavior:auto}

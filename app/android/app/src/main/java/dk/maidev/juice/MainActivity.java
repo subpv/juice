@@ -12,6 +12,8 @@ import android.provider.Settings;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -19,6 +21,12 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(InstallerPlugin.class);
         super.onCreate(savedInstanceState);
+        // dark status + navigation bars that match the app, with light icons
+        getWindow().setStatusBarColor(0xFF0E0E11);
+        getWindow().setNavigationBarColor(0xFF121216);
+        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        c.setAppearanceLightStatusBars(false);
+        c.setAppearanceLightNavigationBars(false);
         askPermissions();
     }
 

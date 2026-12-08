@@ -1,10 +1,11 @@
 import { useEffect } from 'preact/hooks';
-import { PlayerBar, Sheet } from './components';
+import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
-import { refresh, session, toast, view } from './store';
+import { loading, refresh, session, toast, view } from './store';
+import { buzz } from './gestures';
 import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
 
 const NAV = [
@@ -14,6 +15,62 @@ const NAV = [
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
+  // Android back button: close things in order, go back from an album, otherwise just minimise (music keeps playing)
+  useEffect(() => {
+    let h: { remove: () => void } | undefined;
+    (async () => {
+      if ((window as any).Capacitor?.getPlatform?.() !== 'android') return;
+      const { App: Cap } = await import('@capacitor/app');
+      h = await Cap.addListener('backButton', () => {
+        const v = view.value;
+        if (sheetTrack.value) sheetTrack.value = null;
+        else if (queueOpen.value) queueOpen.value = false;
+        else if (feedbackOpen.value) feedbackOpen.value = false;
+        else if (nowOpen.value) closeNow();
+        else if (v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
+        else if (v.name !== 'songs') view.value = { name: 'songs' };
+        else Cap.minimizeApp();
+      });
+    })();
+    return () => h?.remove();
+  }, []);
+  // Pull down at the top of a page to refresh the library
+  useEffect(() => {
+    let y0 = 0, pulling = false, armed = false;
+    const main = () => document.querySelector('.main') as HTMLElement | null;
+    const ind = () => document.querySelector('.ptr') as HTMLElement | null;
+    const start = (e: TouchEvent) => { const m = main(); pulling = !!m && m.scrollTop <= 0 && !loading.value; y0 = e.touches[0].clientY; armed = false; };
+    const move = (e: TouchEvent) => {
+      if (!pulling) return;
+      const dy = e.touches[0].clientY - y0, i = ind();
+      if (dy <= 0 || !i) return;
+      e.preventDefault();
+      const d = Math.min(dy * 0.5, 90);
+      i.style.transform = `translateY(${d}px)`; i.style.opacity = String(Math.min(1, d / 60));
+      i.firstElementChild!.setAttribute('style', `transform:rotate(${d * 4}deg)`);
+      if (d > 60 && !armed) { armed = true; buzz(15); } else if (d <= 60) armed = false;
+    };
+    const end = () => {
+      const i = ind(); if (!pulling || !i) return;
+      pulling = false; i.style.transform = ''; i.style.opacity = '';
+      if (armed) refresh();
+    };
+    addEventListener('touchstart', start, { passive: true }); addEventListener('touchmove', move, { passive: false });
+    addEventListener('touchend', end); addEventListener('touchcancel', end);
+    return () => { removeEventListener('touchstart', start); removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end); };
+  }, []);
+  // Remember each page's scroll position so going back lands where you were
+  useEffect(() => {
+    const saved = (window as any).__scroll ??= new Map<string, number>();
+    let key = '';
+    const sub = view.subscribe((v) => {
+      const m = document.querySelector('.main') as HTMLElement | null;
+      if (m && key) saved.set(key, m.scrollTop);
+      key = v.name === 'collection' ? v.kind + v.key : v.name;
+      requestAnimationFrame(() => { const n = document.querySelector('.main') as HTMLElement | null; if (n) n.scrollTop = saved.get(key) ?? 0; });
+    });
+    return sub;
+  }, []);
   // Swipe in from the left screen edge = back (album / artist / playlist → list)
   useEffect(() => {
     let s: { x: number; y: number } | null = null;
@@ -42,7 +99,8 @@ export function App() {
         ))}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
-      <main class="main" key={v.name === 'collection' ? v.kind + v.key : v.name}>
+      <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
+      <main class={'main' + (v.name === 'collection' ? ' push' : '')} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
         {v.name === 'artists' && <Artists />}

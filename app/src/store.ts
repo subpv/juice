@@ -1,4 +1,5 @@
 import { MediaSession } from '@jofr/capacitor-media-session';
+import { buzz } from './gestures';
 import { computed, effect, signal } from '@preact/signals';
 import {
   AuthError, HttpBackend, loadSession, saveSession,
@@ -104,6 +105,7 @@ export function removeFromPlaylist(id: string, trackId: string) {
   if (p) upsert({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) });
 }
 export function toggleLike(trackId: string) {
+  buzz(12);
   const p = playlists.value.find((x) => x.id === 'liked') ?? { id: 'liked', name: 'Liked Songs', trackIds: [] };
   upsert({
     ...p,

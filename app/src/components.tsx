@@ -7,12 +7,13 @@ import {
 import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
+import { useEffect, useState } from 'preact/hooks';
 import { fmt } from './util';
-import { dismissDown, gesture, justSwiped, swiped } from './gestures';
+import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
   <div class={'cover' + (round ? ' round' : '')} style={size ? { width: size, height: size } : undefined}>
-    {src ? <img src={src} alt="" loading="lazy" /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
+    {src ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
   </div>
 );
 
@@ -48,23 +49,32 @@ const trackSwipe = (t: Track) => gesture({
   move(el, axis, dx) {
     if (axis !== 'x') return;
     const d = Math.max(0, Math.min(dx, 140));
-    el.style.transition = 'none'; el.style.translate = `${d}px 0`; el.classList.toggle('armed', d > 80);
+    el.style.transition = 'none'; el.style.translate = `${d}px 0`;
+    const was = el.classList.contains('armed'); el.classList.toggle('armed', d > 80);
+    if (!was && d > 80) buzz(15);
   },
   end(el, axis, dx, _dy, fast) {
     el.style.transition = 'translate .22s var(--ease)'; el.style.translate = ''; el.classList.remove('armed');
     if (axis !== 'x') return;
     swiped.at = Date.now();
-    if (dx > 80 || (fast && dx > 30)) { player.playNext(t); showToast(`Playing next: ${t.title}`); }
+    if (dx > 80 || (fast && dx > 30)) { buzz(20); player.playNext(t); showToast(`Playing next: ${t.title}`); }
   },
 });
 
 export function TrackList({ list, context, playlistId }: { list: Track[]; context?: Track[]; playlistId?: string }) {
+  // Show the first screenful immediately, then add the rest in the background: big libraries open instantly.
+  const [limit, setLimit] = useState(40);
+  useEffect(() => {
+    if (limit >= list.length) return;
+    const id = setTimeout(() => setLimit((l) => l + 150), 40);
+    return () => clearTimeout(id);
+  }, [limit, list.length]);
   const cur = player.current.value;
   const likedSet = liked.value;
   if (!list.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="tracks">
-      {list.map((t, i) => (
+      {list.slice(0, limit).map((t, i) => (
         <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '')} onDblClick={() => player.playList(context ?? list, i)}
           onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}
           {...trackSwipe(t)}>
@@ -119,7 +129,7 @@ export const Seek = () => (
 
 export const nowOpen = signal(false);
 const nowClosing = signal(false);
-const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
+export const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
 /** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
 const drag = { x: 0, y: 0, dx: 0, dy: 0, t: 0, on: false, axis: '' };
@@ -239,7 +249,11 @@ export function PlayerBar() {
         <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}
           onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
           <button class="icon close" aria-label="Close" onClick={closeNow}><I.Down size={28} /></button>
-          <div class={'npcover' + (player.playing.value ? ' playing' : '')}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
+          <div class={'npcover' + (player.playing.value ? ' playing' : '')} onDblClick={(e) => {
+            if (!liked.value.has(t.id)) toggleLike(t.id); else buzz(8);
+            const h = document.createElement('div'); h.className = 'burst'; h.textContent = '♥';
+            (e.currentTarget as HTMLElement).appendChild(h); setTimeout(() => h.remove(), 700);
+          }}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">
             <div><div class="title big">{t.title}</div><div class="muted">{t.artist} · {t.album}</div></div>
             <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart size={26} on={liked.value.has(t.id)} /></button>

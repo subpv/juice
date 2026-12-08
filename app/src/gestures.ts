@@ -67,3 +67,6 @@ export function dismissDown(panelSel: string, onClose: () => void) {
 /** Swallow the click that follows a swipe so it doesn't also trigger a tap action. */
 export const swiped = { at: 0 };
 export const justSwiped = () => Date.now() - swiped.at < 350;
+
+/** Tiny haptic tick (Android WebView supports vibrate). */
+export const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
