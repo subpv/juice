@@ -5,7 +5,7 @@ import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { refresh, session, toast, view } from './store';
-import { checkForUpdate, dismissUpdate, installUpdate, update } from './update';
+import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
 
 const NAV = [
   ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
@@ -40,9 +40,18 @@ export function App() {
       </main>
       {update.value && (
         <div class="updatebar">
-          <span>Juice {update.value.version} is available{update.value.notes ? ` – ${update.value.notes}` : ''}</span>
-          <button class="pill small" onClick={installUpdate}>Update</button>
-          <button class="link" onClick={dismissUpdate}>Later</button>
+          <div class="ub-text">
+            <b>Juice {update.value.version}</b>
+            <span>{update.value.notes || 'A new version is ready'}</span>
+          </div>
+          <button class={'ub-btn ' + updateState.value.phase} onClick={installUpdate} disabled={updateState.value.phase === 'downloading'}
+            style={{ '--pct': `${updateState.value.percent}%` }}>
+            <i />
+            <em>{updateState.value.phase === 'downloading' ? `${Math.max(0, updateState.value.percent)}%`
+              : updateState.value.phase === 'installing' ? 'Installing…'
+              : updateState.value.phase === 'error' ? 'Retry' : 'Update'}</em>
+          </button>
+          {updateState.value.phase === 'idle' && <button class="ub-x" aria-label="Later" onClick={dismissUpdate}>✕</button>}
         </div>
       )}
       <PlayerBar />

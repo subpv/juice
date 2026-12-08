@@ -102,28 +102,57 @@ export const nowOpen = signal(false);
 const nowClosing = signal(false);
 const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
-/** Swipe down anywhere on the now-playing screen (except sliders/buttons) to close it. */
-const drag = { y: 0, dy: 0, t: 0, on: false };
+/** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
+const drag = { x: 0, y: 0, dx: 0, dy: 0, t: 0, on: false, axis: '' };
 const dragStart = (e: PointerEvent) => {
   if ((e.target as HTMLElement).closest('input,button')) return;
-  drag.y = e.clientY; drag.dy = 0; drag.t = Date.now(); drag.on = true;
+  Object.assign(drag, { x: e.clientX, y: e.clientY, dx: 0, dy: 0, t: Date.now(), on: true, axis: '' });
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 };
 const dragMove = (e: PointerEvent) => {
   if (!drag.on) return;
-  drag.dy = Math.max(0, e.clientY - drag.y);
   const el = e.currentTarget as HTMLElement;
-  el.style.transition = 'none';
-  el.style.transform = `translateY(${drag.dy}px)`;
+  drag.dx = e.clientX - drag.x; drag.dy = e.clientY - drag.y;
+  if (!drag.axis && Math.max(Math.abs(drag.dx), Math.abs(drag.dy)) > 10)
+    drag.axis = Math.abs(drag.dx) > Math.abs(drag.dy) ? 'x' : 'y';
+  const cover = el.querySelector('.npcover') as HTMLElement | null;
+  if (drag.axis === 'y') {
+    el.style.transition = 'none';
+    el.style.transform = `translateY(${Math.max(0, drag.dy)}px)`;
+  } else if (drag.axis === 'x' && cover) {
+    cover.style.animation = 'none'; cover.style.transition = 'none';
+    cover.style.transform = `translateX(${drag.dx * 0.8}px) rotate(${drag.dx / 40}deg)`;
+    cover.style.opacity = String(1 - Math.min(0.5, Math.abs(drag.dx) / 400));
+  }
 };
 const dragEnd = (e: PointerEvent) => {
   if (!drag.on) return;
   drag.on = false;
   const el = e.currentTarget as HTMLElement;
-  const fast = drag.dy / Math.max(1, Date.now() - drag.t) > 0.5;
-  el.style.transition = '';
-  el.style.transform = '';
-  if (drag.dy > 110 || (fast && drag.dy > 30)) closeNow();
+  const cover = el.querySelector('.npcover') as HTMLElement | null;
+  const ms = Math.max(1, Date.now() - drag.t);
+  el.style.transition = ''; el.style.transform = '';
+  if (drag.axis === 'y') {
+    if (drag.dy > 110 || (drag.dy / ms > 0.5 && drag.dy > 30)) closeNow();
+  } else if (drag.axis === 'x' && cover) {
+    const go = Math.abs(drag.dx) > 80 || (Math.abs(drag.dx) / ms > 0.5 && Math.abs(drag.dx) > 30);
+    const dir = drag.dx < 0 ? -1 : 1;
+    if (go) {
+      cover.style.transition = 'transform .18s ease-in, opacity .18s';
+      cover.style.transform = `translateX(${dir * 120}%)`; cover.style.opacity = '0';
+      setTimeout(() => {
+        if (dir < 0) player.next(); else player.prev();
+        cover.style.transition = 'none'; cover.style.transform = `translateX(${-dir * 60}%)`;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          cover.style.transition = 'transform .3s var(--ease), opacity .3s';
+          cover.style.transform = ''; cover.style.opacity = '';
+        }));
+      }, 180);
+    } else {
+      cover.style.transition = 'transform .25s var(--ease), opacity .25s';
+      cover.style.transform = ''; cover.style.opacity = '';
+    }
+  }
 };
 
 /** Average colour of the cover → used to tint the now-playing background. */

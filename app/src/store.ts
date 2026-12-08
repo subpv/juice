@@ -123,6 +123,8 @@ class Player {
   volume = signal(Number(localStorage.getItem('juice.volume') ?? 0.9));
   current = computed(() => this.queue.value[this.index.value] ?? null);
   private original: Track[] = [];
+  /** false only when the user (or a media key) paused on purpose */
+  private wantPlay = false;
 
   constructor() {
     const a = this.audio;
@@ -130,8 +132,12 @@ class Player {
     a.volume = this.volume.value;
     a.addEventListener('timeupdate', () => (this.position.value = a.currentTime));
     a.addEventListener('durationchange', () => (this.duration.value = isFinite(a.duration) ? a.duration : 0));
-    a.addEventListener('play', () => (this.playing.value = true));
-    a.addEventListener('pause', () => (this.playing.value = false));
+    a.addEventListener('play', () => { this.playing.value = true; this.wantPlay = true; });
+    a.addEventListener('pause', () => {
+      this.playing.value = false;
+      // Android sometimes pauses the web view when the app is in the background: keep going.
+      if (this.wantPlay && document.hidden && !a.ended) setTimeout(() => this.wantPlay && a.paused && a.play().catch(() => {}), 150);
+    });
     a.addEventListener('ended', () => this.next(true));
     a.addEventListener('error', () => {
       showToast('Cannot play this file');
@@ -167,9 +173,10 @@ class Player {
     this.audio.src = t.url;
     this.audio.play().catch(() => {});
   }
+  userPause() { this.wantPlay = false; this.audio.pause(); }
   toggle() {
     if (!this.current.value) return;
-    this.audio.paused ? this.audio.play().catch(() => {}) : this.audio.pause();
+    if (this.audio.paused) this.audio.play().catch(() => {}); else this.userPause();
   }
   next(auto = false) {
     const q = this.queue.value;
@@ -182,7 +189,7 @@ class Player {
     if (n < q.length) this.load(n);
     else if (this.repeat.value === 'all') this.load(0);
     else {
-      this.audio.pause();
+      this.userPause();
       this.audio.currentTime = 0;
     }
   }
@@ -247,7 +254,7 @@ class Player {
     showToast('Playing next');
   }
   stop() {
-    this.audio.pause();
+    this.userPause();
     this.audio.removeAttribute('src');
     this.queue.value = [];
     this.index.value = -1;
@@ -272,7 +279,7 @@ class Player {
       try { ms.setActionHandler(a, f); } catch {}
     };
     set('play', () => this.audio.play());
-    set('pause', () => this.audio.pause());
+    set('pause', () => this.userPause());
     set('previoustrack', () => this.prev());
     set('nexttrack', () => this.next());
     set('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));

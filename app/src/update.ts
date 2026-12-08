@@ -27,11 +27,23 @@ export async function checkForUpdate() {
   } catch { /* offline / old server: ignore */ }
 }
 
+/** idle → downloading (with %) → installing (Android's own install screen is open). */
+export const updateState = signal<{ phase: 'idle' | 'downloading' | 'installing' | 'error'; percent: number }>({ phase: 'idle', percent: 0 });
+
 export async function installUpdate() {
   const u = update.value;
-  if (!u) return;
-  const { Browser } = await import('@capacitor/browser');
-  await Browser.open({ url: u.url }); // browser downloads the APK, Android asks to install
+  if (!u || updateState.value.phase === 'downloading') return;
+  const { registerPlugin } = await import('@capacitor/core');
+  const Installer = registerPlugin<any>('Installer');
+  updateState.value = { phase: 'downloading', percent: 0 };
+  const h = await Installer.addListener('progress', (e: { percent: number }) => (updateState.value = { phase: 'downloading', percent: e.percent }));
+  try {
+    const r = await Installer.install({ url: u.url });
+    updateState.value = r.needsPermission ? { phase: 'idle', percent: 0 } : { phase: 'installing', percent: 100 };
+    if (r.started) setTimeout(() => (updateState.value = { phase: 'idle', percent: 0 }), 4000);
+  } catch {
+    updateState.value = { phase: 'error', percent: 0 };
+  } finally { h.remove(); }
 }
 
 export function dismissUpdate() {
