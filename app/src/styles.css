@@ -487,3 +487,6 @@ img{-webkit-user-drag:none;user-drag:none}
 .eqbands{display:flex;flex-direction:column;gap:6px}
 .eqband{display:grid;grid-template-columns:64px 1fr 34px;align-items:center;gap:10px}
 .eqval{text-align:right;font-variant-numeric:tabular-nums}
+.card.on .title,.qcard.on b{color:var(--accent,#f76707)}
+.card.on .muted{color:rgba(247,103,7,.65)}
+.qcard.on{box-shadow:inset 0 0 0 1px rgba(247,103,7,.45)}

@@ -42,14 +42,14 @@ function Shelf({ title, children }: { title: string; children: preact.ComponentC
   );
 }
 const AlbumCard = ({ name, list, i }: { name: string; list: Track[]; i: number }) => (
-  <button class="card" style={{ '--i': i }} onClick={() => (view.value = { name: 'collection', kind: 'album', key: name })}>
+  <button class={'card' + (player.current.value?.album === name ? ' on' : '')} style={{ '--i': i }} onClick={() => (view.value = { name: 'collection', kind: 'album', key: name })}>
     <Cover src={list.find((t) => t.cover)?.cover} />
     <div class="title">{name}</div>
     <div class="muted small">{list[0].artist}</div>
   </button>
 );
 const TrackCard = ({ t, list, i }: { t: Track; list: Track[]; i: number }) => (
-  <button class="card" style={{ '--i': i }} onClick={() => player.playList(list, list.indexOf(t))}>
+  <button class={'card' + (player.current.value?.id === t.id ? ' on' : '')} style={{ '--i': i }} onClick={() => player.playList(list, list.indexOf(t))}>
     <Cover src={t.cover} />
     <div class="title">{t.title}</div>
     <div class="muted small">{t.artist}</div>
@@ -73,10 +73,12 @@ export function Home() {
     );
   }
   if (!mix || (mix.length === 0 && all.length)) mix = makeMix();
-  const quick: { label: string; cover?: string; go: () => void }[] = [];
+  const quick: { label: string; cover?: string; on?: boolean; go: () => void }[] = [];
+  const nowAlbum = player.current.value?.album;
+  const nowSrc = player.source;
   if (liked.value.size) quick.push({ label: 'Liked Songs', go: () => (view.value = { name: 'collection', kind: 'playlist', key: 'liked' }) });
-  for (const [a, l] of jumpBack.value.slice(0, 6 - quick.length)) quick.push({ label: a, cover: l.find((t) => t.cover)?.cover, go: () => (view.value = { name: 'collection', kind: 'album', key: a }) });
-  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
+  for (const [a, l] of jumpBack.value.slice(0, 6 - quick.length)) quick.push({ label: a, on: a === nowAlbum, cover: l.find((t) => t.cover)?.cover, go: () => (view.value = { name: 'collection', kind: 'album', key: a }) });
+  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
   return (
     <>
       <header class="pagehead homehead"><div class="grow" /><GearBtn /></header>
@@ -87,7 +89,7 @@ export function Home() {
       {quick.length > 0 && (
         <div class="quick">
           {quick.map((q, i) => (
-            <button class="qcard" style={{ '--i': i }} onClick={q.go}>
+            <button class={'qcard' + (q.on ? ' on' : '')} style={{ '--i': i }} onClick={q.go}>
               {q.cover ? <img src={q.cover} alt="" loading="lazy" /> : <span class="qicon"><I.Heart size={22} /></span>}
               <b>{q.label}</b>
             </button>
@@ -95,7 +97,6 @@ export function Home() {
         </div>
       )}
       {jumpBack.value.length > 0 && <Shelf title="Jump back in">{jumpBack.value.map(([n, l], i) => <AlbumCard name={n} list={l} i={i} />)}</Shelf>}
-      {recentTracks.value.length > 0 && <Shelf title="Recently played">{recentTracks.value.slice(0, 16).map((t, i) => <TrackCard t={t} list={recentTracks.value} i={i} />)}</Shelf>}
       <Shelf title="Recently added">{addedAlbums.value.map(([n, l], i) => <AlbumCard name={n} list={l} i={i} />)}</Shelf>
       {topTracks.value.length >= 4 && <Shelf title="Your top songs · last 30 days">{topTracks.value.slice(0, 16).map((t, i) => <TrackCard t={t} list={topTracks.value} i={i} />)}</Shelf>}
     </>
