@@ -38,6 +38,12 @@ There is no separate artist table the client must manage: an artist profile is e
 
 ## Tags
 The app reads ID3 / Vorbis / MP4 tags in the browser before upload (title, artist(s), album, release date, genre, track/disc no.,
-cover art) and sends them as overrides (`title,artist,artists(JSON),album,year,date,genre,trackNo,discNo`). The server must
+cover art) and sends them as overrides (`title,artist,artists(JSON),producers(JSON),album,year,date,genre,trackNo,discNo`). The server must
 parse the same tags itself (authoritative; fills anything missing, extracts embedded cover art, reads real duration) and expose
 `date`, `genre`, `discNo` on tracks.
+
+## Messy tags (YouTube rips etc.)
+`app/src/clean.ts` is a pure function the server will reuse. It handles: artist tag that is really a producer credit
+(`Prod.MaxChris, Stark`), `Artist - Title` stuffed into the title, `(Prod. X x Y)` / trailing `Prod. X` in title or filename,
+`(Official Audio)`-style noise, and `(feat. X)`. Example: tags `title="Juice WRLD - Drugs And Love"`, `artist="Prod.MaxChris, Stark"`
+→ title `Drugs And Love`, artist `Juice WRLD`, producers `Max Chris, Stark`.

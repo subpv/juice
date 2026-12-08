@@ -188,7 +188,7 @@ export function Login() {
 
 // ---- upload ---------------------------------------------------------------
 interface Item {
-  id: number; file: File; title: string; artist: string; artists: string[]; album: string;
+  id: number; file: File; title: string; artist: string; artists: string[]; producers: string[]; album: string;
   year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean;
   state: 'ready' | 'uploading' | 'done' | 'error'; progress: number; msg?: string;
 }
@@ -210,7 +210,7 @@ export function Upload() {
     if (ok.length < all.length) showToast('Skipped files that are not audio');
     const fresh = ok.map<Item>((file) => {
       const g = parseFilename(file.name);
-      return { id: ++seq, file, title: g.title, artist: preset || g.artist, artists: [], album: '', state: 'ready', progress: 0, reading: true };
+      return { id: ++seq, file, title: g.title, artist: preset || g.artist, artists: [], producers: [], album: '', state: 'ready', progress: 0, reading: true };
     });
     setItems((xs) => [...xs, ...fresh]);
     // read ID3 / Vorbis / MP4 tags in the background and fill the form
@@ -218,7 +218,7 @@ export function Upload() {
       const t = await readTags(it.file);
       const artist = preset || t.artist;
       patch(it.id, {
-        reading: false, title: t.title, artist: canonical(artist) ?? artist, artists: t.artists,
+        reading: false, title: t.title, artist: canonical(artist) ?? artist, artists: t.artists, producers: t.producers,
         album: t.album, year: t.year, date: t.date, genre: t.genre, trackNo: t.trackNo, discNo: t.discNo, cover: t.cover,
       });
     });
@@ -230,7 +230,7 @@ export function Upload() {
       const artists = (it.artists.length ? it.artists : [artist]).map((n) => canonical(n) ?? n);
       artists[0] = artist;
       await uploadTrack(it.file, {
-        title: it.title.trim(), artist, artists, album: it.album.trim() || 'Singles',
+        title: it.title.trim(), artist, artists, producers: it.producers, album: it.album.trim() || 'Singles',
         year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, cover: it.cover,
       }, (f) => patch(it.id, { progress: f }));
       patch(it.id, { state: 'done', progress: 1, artist });
@@ -282,6 +282,7 @@ export function Upload() {
                   : it.artist.trim() ? <span class="muted">New artist “{it.artist.trim()}” will be created</span>
                   : <span class="muted">Artist will be read from the file</span>}
                 {it.artists.length > 1 && <span class="muted"> · feat. {it.artists.slice(1).join(', ')}</span>}
+                {it.producers.length > 0 && <span class="muted"> · prod. {it.producers.join(' x ')}</span>}
                 <span class="muted"> · {it.file.name}</span>
               </div>
               {it.state === 'uploading' && <div class="bar"><i style={{ width: `${it.progress * 100}%` }} /></div>}

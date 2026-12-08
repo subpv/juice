@@ -36,6 +36,7 @@ export interface UploadMeta {
   title: string;
   artist: string;
   artists?: string[];
+  producers?: string[];
   album: string;
   year?: number;
   date?: string;

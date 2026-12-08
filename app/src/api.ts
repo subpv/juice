@@ -95,6 +95,7 @@ export class HttpBackend implements Backend {
       fd.append('artist', meta.artist);
       fd.append('album', meta.album);
       if (meta.artists?.length) fd.append('artists', JSON.stringify(meta.artists));
+      if (meta.producers?.length) fd.append('producers', JSON.stringify(meta.producers));
       for (const k of ['year', 'date', 'genre', 'trackNo', 'discNo'] as const) if (meta[k] != null) fd.append(k, String(meta[k]));
       fd.append('file', file, file.name);
       const x = new XMLHttpRequest();
