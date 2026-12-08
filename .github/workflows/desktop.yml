@@ -1,37 +1,46 @@
 name: Desktop apps
 # Builds the Windows installer and the Fedora rpm and attaches them to the GitHub release v<version>.
-# Start: gh api -X POST repos/subpv/juice/actions/workflows/desktop.yml/dispatches -f ref=<branch> -f 'inputs[version]=X.Y.Z'
+# Start: git tag desktop-vX.Y.Z && git push origin desktop-vX.Y.Z   (or run it by hand from the Actions tab once this file is on main)
 on:
+  push:
+    tags: ['desktop-v*']
   workflow_dispatch:
     inputs:
       version:
         description: 'Version without v (e.g. 0.6.5); the release v<version> must exist'
-        required: true
+        required: false
 permissions:
   contents: write
+env:
+  V: ${{ github.event.inputs.version || github.ref_name }}
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        shell: bash
+        run: echo "V=${V#desktop-v}" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Build Windows installer
         working-directory: app
         shell: bash
         env:
-          APP_VERSION: ${{ github.event.inputs.version }}
+          APP_VERSION: ${{ env.V }}
         run: |
           npm ci --legacy-peer-deps
-          npx tauri build --bundles nsis --config "{\"version\":\"${{ github.event.inputs.version }}\"}"
+          npx tauri build --bundles nsis --config "{\"version\":\"${{ env.V }}\"}"
       - uses: softprops/action-gh-release@v2
         with:
           files: app/src-tauri/target/release/bundle/nsis/*.exe
-          tag_name: v${{ github.event.inputs.version }}
+          tag_name: v${{ env.V }}
   fedora:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: echo "V=${V#desktop-v}" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Build tools for the desktop app
@@ -41,11 +50,11 @@ jobs:
       - name: Build Fedora package (rpm)
         working-directory: app
         env:
-          APP_VERSION: ${{ github.event.inputs.version }}
+          APP_VERSION: ${{ env.V }}
         run: |
           npm ci --legacy-peer-deps
-          npx tauri build --bundles rpm --config "{\"version\":\"${{ github.event.inputs.version }}\"}"
+          npx tauri build --bundles rpm --config "{\"version\":\"${{ env.V }}\"}"
       - uses: softprops/action-gh-release@v2
         with:
           files: app/src-tauri/target/release/bundle/rpm/*.rpm
-          tag_name: v${{ github.event.inputs.version }}
+          tag_name: v${{ env.V }}
