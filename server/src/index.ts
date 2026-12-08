@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created I
 CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
 `);
 
+try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
+
 type Row = Record<string, any>;
 const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as Row[];
 const get = (sql: string, ...p: any[]) => db.prepare(sql).get(...p) as Row | undefined;
@@ -287,6 +289,23 @@ async function createIssue(id: number, user: string, kind: string, text: string,
 // ---- upload -----------------------------------------------------------------
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120) || '_';
 
+/** Same file (identical bytes) or same song (same artist + title + length) already in the library? */
+async function findDuplicate(tmp: string, digest: string, x: { title: string; artist: string; duration: number }) {
+  const byHash = get('SELECT title,artist FROM tracks WHERE sha=?', digest);
+  if (byHash) return byHash;
+  const size = (await fsp.stat(tmp)).size;
+  for (const r of all('SELECT id,path,title,artist FROM tracks WHERE sha IS NULL AND size=?', size)) {
+    try {
+      const h = crypto.createHash('sha256').update(await fsp.readFile(path.join(MUSIC, r.path))).digest('hex');
+      run('UPDATE tracks SET sha=? WHERE id=?', h, r.id);
+      if (h === digest) return r;
+    } catch { /* file vanished: ignore */ }
+  }
+  const key = artistKey(x.artist), tk = artistKey(x.title);
+  return all('SELECT title,artist,duration FROM tracks').find((r) =>
+    artistKey(r.artist) === key && artistKey(r.title) === tk && Math.abs((r.duration ?? 0) - x.duration) <= 3);
+}
+
 function upload(req: Req, res: Res, user: string) {
   const fields: Record<string, string> = {};
   let tmp = '';
@@ -294,6 +313,7 @@ function upload(req: Req, res: Res, user: string) {
   let filename = '';
   let done: Promise<void> | null = null;
   let tooBig = false;
+  const sha = crypto.createHash('sha256');
   const bb = Busboy({ headers: req.headers, limits: { fileSize: MAX_UPLOAD, files: 1 } });
   bb.on('field', (k, v) => { fields[k] = v; });
   bb.on('file', (_name, stream, info) => {
@@ -303,6 +323,7 @@ function upload(req: Req, res: Res, user: string) {
     tmp = path.join(MUSIC, '.juice-tmp', crypto.randomUUID() + ext);
     const out = fs.createWriteStream(tmp);
     stream.on('limit', () => { tooBig = true; });
+    stream.on('data', (c: Buffer) => sha.update(c));
     stream.pipe(out);
     done = new Promise((ok, bad) => { out.on('finish', ok); out.on('error', bad); });
   });
@@ -320,6 +341,9 @@ function upload(req: Req, res: Res, user: string) {
       };
       let x;
       try { x = await readMeta(tmp, ov, filename); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
+      const digest = sha.digest('hex');
+      const dup = fields.force === '1' ? undefined : await findDuplicate(tmp, digest, x);
+      if (dup) { await fsp.rm(tmp, { force: true }); return json(res, 409, { error: 'duplicate', title: dup.title, artist: dup.artist }); }
       const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
       await fsp.mkdir(dir, { recursive: true });
       const nn = x.trackNo ? String(x.trackNo).padStart(2, '0') + ' ' : '';
@@ -330,6 +354,7 @@ function upload(req: Req, res: Res, user: string) {
         title: x.title, artist: x.artist, artists: x.artists, producers: x.producers, album: x.album,
         year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
       });
+      run('UPDATE tracks SET sha=? WHERE id=?', digest, id);
       json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
     } catch (e) {
       console.error('upload failed', e);

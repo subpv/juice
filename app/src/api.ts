@@ -121,6 +121,10 @@ export class HttpBackend implements Backend {
       x.onload = () => {
         if (x.status === 401) { this.onUnauthorized(); return reject(new AuthError('Session expired')); }
         if (x.status === 413) return reject(new Error('File too large for the server/Cloudflare'));
+        if (x.status === 409) {
+          let d: any = {}; try { d = JSON.parse(x.responseText); } catch {}
+          return reject(new Error(`Already in your library${d.title ? `: ${d.title}${d.artist ? ' – ' + d.artist : ''}` : ''}`));
+        }
         if (x.status === 415) return reject(new Error('Not a supported audio file'));
         if (x.status >= 300) return reject(new Error(`Upload failed (${x.status})`));
         try { resolve(this.map(JSON.parse(x.responseText))); } catch { reject(new Error('Bad server response')); }

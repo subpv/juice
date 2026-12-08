@@ -20369,6 +20369,10 @@ CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, user T
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
 `);
+try {
+  db.exec("ALTER TABLE tracks ADD COLUMN sha TEXT");
+} catch {
+}
 var all = (sql, ...p) => db.prepare(sql).all(...p);
 var get = (sql, ...p) => db.prepare(sql).get(...p);
 var run = (sql, ...p) => db.prepare(sql).run(...p);
@@ -20619,6 +20623,21 @@ async function createIssue(id, user, kind, text, meta) {
   return (await r.json()).html_url;
 }
 var safe = (s) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^[. ]+|[. ]+$/g, "").slice(0, 120) || "_";
+async function findDuplicate(tmp, digest, x) {
+  const byHash = get("SELECT title,artist FROM tracks WHERE sha=?", digest);
+  if (byHash) return byHash;
+  const size = (await fsp.stat(tmp)).size;
+  for (const r of all("SELECT id,path,title,artist FROM tracks WHERE sha IS NULL AND size=?", size)) {
+    try {
+      const h = crypto.createHash("sha256").update(await fsp.readFile(path.join(MUSIC, r.path))).digest("hex");
+      run("UPDATE tracks SET sha=? WHERE id=?", h, r.id);
+      if (h === digest) return r;
+    } catch {
+    }
+  }
+  const key = artistKey(x.artist), tk = artistKey(x.title);
+  return all("SELECT title,artist,duration FROM tracks").find((r) => artistKey(r.artist) === key && artistKey(r.title) === tk && Math.abs((r.duration ?? 0) - x.duration) <= 3);
+}
 function upload(req, res, user) {
   const fields = {};
   let tmp = "";
@@ -20626,6 +20645,7 @@ function upload(req, res, user) {
   let filename = "";
   let done = null;
   let tooBig = false;
+  const sha = crypto.createHash("sha256");
   const bb = (0, import_busboy.default)({ headers: req.headers, limits: { fileSize: MAX_UPLOAD, files: 1 } });
   bb.on("field", (k, v) => {
     fields[k] = v;
@@ -20642,6 +20662,7 @@ function upload(req, res, user) {
     stream.on("limit", () => {
       tooBig = true;
     });
+    stream.on("data", (c) => sha.update(c));
     stream.pipe(out);
     done = new Promise((ok, bad) => {
       out.on("finish", ok);
@@ -20684,6 +20705,12 @@ function upload(req, res, user) {
         await fsp.rm(tmp, { force: true });
         return json(res, 415, { error: "unreadable audio" });
       }
+      const digest = sha.digest("hex");
+      const dup = fields.force === "1" ? void 0 : await findDuplicate(tmp, digest, x);
+      if (dup) {
+        await fsp.rm(tmp, { force: true });
+        return json(res, 409, { error: "duplicate", title: dup.title, artist: dup.artist });
+      }
       const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
       await fsp.mkdir(dir, { recursive: true });
       const nn = x.trackNo ? String(x.trackNo).padStart(2, "0") + " " : "";
@@ -20702,6 +20729,7 @@ function upload(req, res, user) {
         trackNo: x.trackNo,
         discNo: x.discNo
       });
+      run("UPDATE tracks SET sha=? WHERE id=?", digest, id);
       json(res, 201, trackJson(get("SELECT * FROM tracks WHERE id=?", id)));
     } catch (e) {
       console.error("upload failed", e);
