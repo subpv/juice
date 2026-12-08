@@ -334,7 +334,7 @@ export function PlayerBar() {
   if (!t) return null;
   return (
     <>
-      <div class="playerbar" style={{ '--tint': tint.value }} onClick={(e) => { if (!justSwiped() && matchMedia('(max-width:800px)').matches && !(e.target as HTMLElement).closest('button')) nowOpen.value = true; }}
+      <div class="playerbar" style={{ '--tint': tint.value }} onClick={(e) => { if (justSwiped() || (e.target as HTMLElement).closest('button,input')) return; if (matchMedia('(max-width:800px)').matches || (e.target as HTMLElement).closest('.np')) nowOpen.value = true; }}
         {...miniSwipe}>
         <div class="np">
           <Cover src={t.cover} size={52} />
@@ -343,6 +343,7 @@ export function PlayerBar() {
         </div>
         <div class="center"><Controls /><Seek /></div>
         <div class="vol">
+          <button class="icon" aria-label="Lyrics" title="Lyrics" onClick={() => { lyricsOn.value = true; nowOpen.value = true; }}><I.Chat size={20} /></button>
           <button class={'icon' + (queueOpen.value ? ' on' : '')} aria-label="Queue" onClick={() => (queueOpen.value = !queueOpen.value)}><I.Queue size={20} /></button>
           <input type="range" min={0} max={1} step={0.01} value={player.volume.value}
             style={{ '--p': `${player.volume.value * 100}%` }} aria-label="Volume"

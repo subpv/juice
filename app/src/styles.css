@@ -483,3 +483,11 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 *::-webkit-scrollbar{width:10px;height:10px}*::-webkit-scrollbar-thumb{background:#3a3a46;border-radius:8px;border:2px solid transparent;background-clip:content-box}*::-webkit-scrollbar-track{background:transparent}
 .desktop-app,.desktop-app *{-webkit-user-select:none;user-select:none}
 .desktop-app input,.desktop-app textarea{-webkit-user-select:text;user-select:text}
+
+@media (min-width:801px){
+.playerbar .np{cursor:pointer}
+.nowplaying .lyrics{width:min(760px,86vw)}
+.nowplaying .lyl{font-size:2.1rem;padding:12px 0}
+.nowplaying .lyp{font-size:1.5rem}
+.nowplaying .seek,.nowplaying .npinfo,.nowplaying .upnext,.nowplaying .npactions{max-width:520px;width:100%}
+}
