@@ -40,3 +40,5 @@ export const fmtLong = (s: number) => {
   const m = Math.round(s / 60);
   return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${Math.max(1, m)} min`;
 };
+
+export const songCount = (n: number) => `${n} song${n === 1 ? '' : 's'}`;

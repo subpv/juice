@@ -16,7 +16,7 @@ import { editing } from './edit';
 import { transitionFor } from './fxui';
 import { crossfadeSecs } from './store';
 import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
-import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
+import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
 import type { Track } from './types';
@@ -80,7 +80,7 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
         <button class="card" style={{ '--i': Math.min(i, 12) }} onClick={() => (view.value = { name: 'collection', kind, key: name })}>
           <Cover src={list.find((t) => t.cover)?.cover} round={kind === 'artist'} />
           <div class="title">{name}</div>
-          <div class="muted small">{kind === 'album' ? list[0].artist : `${list.length} songs`}</div>
+          <div class="muted small">{kind === 'album' ? list[0].artist : songCount(list.length)}</div>
         </button>
       ))}
     </div>
@@ -99,7 +99,7 @@ export function Artists() {
             <button class="card" onClick={() => (view.value = { name: 'collection', kind: 'artist', key: a.key })}>
               <Cover src={artistImg(a.key) ?? a.tracks.find((t) => t.cover)?.cover} round />
               <div class="title">{a.name}</div>
-              <div class="muted small">{a.tracks.length} songs</div>
+              <div class="muted small">{songCount(a.tracks.length)}</div>
             </button>
           ))}
         </div>
@@ -150,7 +150,7 @@ export function Playlists() {
           <button class="card" {...(p.id !== 'liked' ? holdMenu(p.id) : {})} onClick={() => { if (Date.now() - held < 600) return; view.value = { name: 'collection', kind: 'playlist', key: p.id }; }}>
             <PlaylistCover p={p} />
             <div class="title">{p.name}</div>
-            <div class="muted small">{p.trackIds.length} songs</div>
+            <div class="muted small">{songCount(p.trackIds.length)}</div>
           </button>
         ))}
       </div>
@@ -296,7 +296,7 @@ export function Settings() {
         <div><span class="muted">Server</span> {s.serverUrl}</div>
         {s.user && <div><span class="muted">User</span> {s.user}</div>}
         {upd.value && upd.value !== '…' && <div class="ok">{upd.value}</div>}
-        <div><span class="muted">Library</span> {tracks.value.length} songs · {liked.value.size} liked</div>
+        <div><span class="muted">Library</span> {songCount(tracks.value.length)} · {liked.value.size} liked</div>
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
           {platform() === 'android' && (
