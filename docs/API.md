@@ -58,3 +58,7 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 (`Prod.MaxChris, Stark`), `Artist - Title` stuffed into the title, `(Prod. X x Y)` / trailing `Prod. X` in title or filename,
 `(Official Audio)`-style noise, and `(feat. X)`. Example: tags `title="Juice WRLD - Drugs And Love"`, `artist="Prod.MaxChris, Stark"`
 → title `Drugs And Love`, artist `Juice WRLD`, producers `Max Chris, Stark`.
+
+## Playlist transitions and artist pictures
+- `GET /api/playlists` items carry `transition` (`null` or `{style:"fade"|"filter"|"echo", secs:1-15}`); `PUT /api/playlists/:id` accepts the same field.
+- `GET /api/artist-images` lists `{key, rev}`; `GET /api/artists/image?key=…` serves one; `PUT` (raw image body) sets it; `DELETE` removes it.

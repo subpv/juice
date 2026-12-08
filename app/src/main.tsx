@@ -5,3 +5,4 @@ import { installCrashReporter } from './crash';
 import './styles.css';
 installCrashReporter();
 render(<App />, document.getElementById('app')!);
+if ((window as any).Capacitor?.getPlatform?.() === 'android') import('./auto').then((m) => m.startAuto()).catch(() => {});
