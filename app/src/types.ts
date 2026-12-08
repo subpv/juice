@@ -4,6 +4,7 @@ export interface Track {
   artist: string; // primary credited artist (display)
   artists?: string[]; // all credited artists (incl. features)
   uploadedBy?: string;
+  added?: number; // ms timestamp the file arrived
   album: string;
   duration: number; // seconds
   year?: number;

@@ -9,7 +9,7 @@ import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
 import { feedbackOpen, platform } from './feedback';
-import { artistIndex, artistKey, byTrackNo, groupBy, parseFilename } from './util';
+import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useState } from 'preact/hooks';
 import type { Track } from './types';
@@ -23,7 +23,14 @@ const PlayAll = ({ list }: { list: Track[] }) => (
 
 // derived lists are computed once per library change, not on every render
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-const sortedSongs = computed(() => [...tracks.value].sort((a, b) => collator.compare(a.title, b.title)));
+type SongSort = 'title' | 'artist' | 'recent';
+const songSort = signal<SongSort>((localStorage.getItem('juice.sort') as SongSort) || 'title');
+const sortedSongs = computed(() => {
+  const by = songSort.value, l = [...tracks.value];
+  if (by === 'recent') return l.sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+  if (by === 'artist') return l.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || byTrackNo(a, b));
+  return l.sort((a, b) => collator.compare(a.title, b.title));
+});
 const albumGroups = computed(() => groupBy(tracks.value, 'album'));
 const artistList = computed(() => artistIndex(tracks.value));
 
@@ -32,6 +39,13 @@ export function Songs() {
   return (
     <>
       <PageHead title="Songs"><PlayAll list={list} /></PageHead>
+      {list.length > 1 && (
+        <div class="chips sorts" role="tablist" aria-label="Sort songs">
+          {([['title', 'A–Z'], ['artist', 'Artist'], ['recent', 'Recently added']] as const).map(([k, label]) => (
+            <button class={'chip' + (songSort.value === k ? ' on' : '')} onClick={() => { songSort.value = k; localStorage.setItem('juice.sort', k); }}>{label}</button>
+          ))}
+        </div>
+      )}
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}
       {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value ? <TrackList list={list} /> : (
         <div class="emptystate">
@@ -114,26 +128,37 @@ export function Collection() {
     list = (k === 'artist' ? art?.tracks ?? [] : tracks.value.filter((t) => t.album === v.key)).sort(v.kind === 'album' ? byTrackNo : (a, b) => a.album.localeCompare(b.album) || byTrackNo(a, b));
   }
   const back = v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists';
+  const total = list.reduce((n, t) => n + (t.duration || 0), 0);
+  const first = list[0];
+  const meta = v.kind === 'album'
+    ? [first?.artist, (first?.date ?? first?.year)?.toString().slice(0, 4), first?.genre].filter(Boolean)
+    : v.kind === 'artist' ? [`${new Set(list.map((t) => t.album)).size} albums`] : [];
+  meta.push(`${list.length} song${list.length === 1 ? '' : 's'}`, fmtLong(total));
+  const covers = [...new Set(list.map((t) => t.cover).filter(Boolean))] as string[];
   return (
     <>
       <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back[0].toUpperCase() + back.slice(1)}</button>
-      <PageHead title={title}><PlayAll list={list} /></PageHead>
+      <section class="hero">
+        <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
+          {covers.length >= 4 && v.kind === 'playlist'
+            ? <div class="mosaic">{covers.slice(0, 4).map((c) => <img src={c} alt="" decoding="async" />)}</div>
+            : <Cover src={covers[0]} round={v.kind === 'artist'} />}
+        </div>
+        <div class="herotext">
+          <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
+          <h1>{title}</h1>
+          <span class="muted small">{meta.join(' · ')}</span>
+          <div class="row"><PlayAll list={list} /></div>
+        </div>
+      </section>
       {pl && pl.id !== 'liked' && (
         <p class="small">
           <button class="link" onClick={() => { const n = prompt('Rename playlist', pl!.name); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
           <button class="link danger" onClick={() => { if (confirm(`Delete “${pl!.name}”?`)) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
       )}
-      {v.kind === 'album' && (
-        <p class="muted small">
-          {[list[0]?.artist, (list[0]?.date ?? list[0]?.year)?.toString().slice(0, 10), list[0]?.genre, `${list.length} songs`].filter(Boolean).join(' · ')}
-        </p>
-      )}
       {v.kind === 'artist' && (
-        <>
-          <p class="muted small">{list.length} songs · {new Set(list.map((t) => t.album)).size} albums</p>
-          <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>
-        </>
+        <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>
       )}
       <TrackList list={list} playlistId={pl?.id} />
     </>

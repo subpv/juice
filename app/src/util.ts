@@ -37,3 +37,9 @@ export function parseFilename(name: string) {
   const m = base.match(/^(.+?)\s+-\s+(.+)$/);
   return m ? { artist: m[1].trim(), title: m[2].trim() } : { artist: '', title: base };
 }
+
+/** "1 hr 23 min" / "42 min" */
+export const fmtLong = (s: number) => {
+  const m = Math.round(s / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${Math.max(1, m)} min`;
+};

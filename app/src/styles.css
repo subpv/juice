@@ -286,3 +286,14 @@ img{-webkit-user-drag:none;user-drag:none}
 }
 .playerbar,.nowplaying,.queue,.sheet{will-change:transform}
 .main{will-change:scroll-position;scroll-behavior:auto}
+
+/* ---- collection hero (album / artist / playlist) ---- */
+.hero{display:flex;gap:18px;align-items:flex-end;margin:6px 0 18px;animation:rise .4s var(--ease) both}
+.herocover{width:min(42vw,200px);flex:none;border-radius:10px;overflow:hidden;box-shadow:0 14px 40px #000a}
+.herocover.round{border-radius:50%}.herocover .cover{border-radius:0}.herocover .round{border-radius:50%}
+.mosaic{display:grid;grid-template-columns:1fr 1fr;aspect-ratio:1}.mosaic img{width:100%;height:100%;object-fit:cover;display:block}
+.herotext{display:grid;gap:4px;min-width:0}.herotext h1{font-size:clamp(24px,6vw,40px);line-height:1.1;overflow-wrap:anywhere}
+.kicker{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.herotext .row{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+@media (max-width:520px){.hero{flex-direction:column;align-items:center;text-align:center}.herotext{justify-items:center}}
+.sorts{margin:0 0 12px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.sorts::-webkit-scrollbar{display:none}.sorts .chip{white-space:nowrap;flex:none}

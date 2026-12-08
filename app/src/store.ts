@@ -34,6 +34,7 @@ export function logout() {
   session.value = null;
   tracks.value = [];
   playlists.value = [];
+  localStorage.removeItem('juice.last');
   backend = null;
 }
 
@@ -46,6 +47,7 @@ export async function refresh() {
   try {
     const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
     tracks.value = t;
+    player.restore(new Map(t.map((x) => [x.id, x])));
     playlists.value = p.some((x) => x.id === 'liked') ? p : [{ id: 'liked', name: 'Liked Songs', trackIds: [] }, ...p];
   } catch (e) {
     if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
@@ -152,6 +154,32 @@ class Player {
     });
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
+    // remember what was playing so the app comes back where you left off
+    let lastSave = 0;
+    a.addEventListener('timeupdate', () => { if (Date.now() - lastSave > 5000) { lastSave = Date.now(); this.persist(); } });
+    a.addEventListener('pause', () => this.persist());
+    effect(() => { this.queue.value; this.index.value; this.persist(); });
+    document.addEventListener('visibilitychange', () => document.hidden && this.persist());
+  }
+  private persist() {
+    const q = this.queue.value;
+    if (!q.length || this.index.value < 0) return;
+    localStorage.setItem('juice.last', JSON.stringify({ ids: q.map((t) => t.id), i: this.index.value, pos: this.audio.currentTime || 0 }));
+  }
+  /** Put the previous queue back (paused) once the library is loaded. */
+  restore(byId: Map<string, Track>) {
+    if (this.queue.value.length) return;
+    try {
+      const s = JSON.parse(localStorage.getItem('juice.last') || 'null');
+      if (!s?.ids) return;
+      const q = (s.ids as string[]).map((id) => byId.get(id)).filter(Boolean) as Track[];
+      const cur = byId.get(s.ids[s.i]);
+      if (!q.length || !cur) return;
+      this.original = q; this.queue.value = q; this.index.value = q.indexOf(cur);
+      this.audio.preload = 'metadata'; this.audio.src = cur.url;
+      const pos = Number(s.pos) || 0;
+      this.audio.addEventListener('loadedmetadata', () => { if (pos > 0 && pos < this.audio.duration) { this.audio.currentTime = pos; this.position.value = pos; } }, { once: true });
+    } catch { /* ignore corrupt state */ }
   }
 
   playList(list: Track[], start = 0) {

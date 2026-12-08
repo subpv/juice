@@ -217,7 +217,7 @@ const clientIp = (req: Req) => String(req.headers['cf-connecting-ip'] ?? req.hea
 const trackJson = (r: Row) => ({
   id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
   album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
-  discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library',
+  discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library', added: r.mtime ?? 0,
 });
 
 function sendFile(req: Req, res: Res, file: string, mime: string, st: fs.Stats) {

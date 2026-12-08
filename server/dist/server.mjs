@@ -20553,7 +20553,8 @@ var trackJson = (r) => ({
   discNo: r.discNo ?? void 0,
   duration: r.duration,
   hasCover: !!r.hasCover,
-  uploadedBy: r.uploadedBy ?? "library"
+  uploadedBy: r.uploadedBy ?? "library",
+  added: r.mtime ?? 0
 });
 function sendFile(req, res, file, mime, st) {
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
