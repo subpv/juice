@@ -205,11 +205,45 @@ class Player {
   cycleRepeat() {
     this.repeat.value = ({ off: 'all', all: 'one', one: 'off' } as const)[this.repeat.value];
   }
+  // ---- queue editing -----------------------------------------------------
+  private setQueue(q: Track[], index: number) {
+    this.queue.value = q;
+    this.index.value = index;
+    if (!this.shuffle.value) this.original = q;
+  }
+  /** Jump to an item that is already in the queue. */
+  jump(i: number) {
+    if (i === this.index.value) return this.toggle();
+    this.load(i);
+  }
+  addToQueue(t: Track) {
+    if (!this.queue.value.length) return this.playList([t]);
+    this.setQueue([...this.queue.value, t], this.index.value);
+    if (this.shuffle.value) this.original = [...this.original, t];
+    showToast('Added to queue');
+  }
+  removeFromQueue(i: number) {
+    const q = [...this.queue.value];
+    if (i === this.index.value) return; // the playing song is removed by skipping
+    q.splice(i, 1);
+    this.setQueue(q, i < this.index.value ? this.index.value - 1 : this.index.value);
+  }
+  moveInQueue(from: number, to: number) {
+    if (from === to || from === this.index.value) return;
+    const q = [...this.queue.value];
+    const cur = q[this.index.value];
+    const [t] = q.splice(from, 1);
+    q.splice(to, 0, t);
+    this.setQueue(q, q.indexOf(cur));
+  }
+  clearUpcoming() {
+    this.setQueue(this.queue.value.slice(0, this.index.value + 1), this.index.value);
+  }
   playNext(t: Track) {
     if (!this.queue.value.length) return this.playList([t]);
     const q = [...this.queue.value];
     q.splice(this.index.value + 1, 0, t);
-    this.queue.value = q;
+    this.setQueue(q, this.index.value);
     showToast('Playing next');
   }
   stop() {

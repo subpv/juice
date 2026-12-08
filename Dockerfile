@@ -7,6 +7,8 @@ COPY server/package*.json server/
 RUN cd server && npm ci
 COPY app app
 COPY server server
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
 RUN cd app && npx vite build
 RUN cd server && npm run build
 

@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   year INTEGER, date TEXT, genre TEXT, trackNo INTEGER, discNo INTEGER,
   duration REAL, hasCover INTEGER DEFAULT 0, uploadedBy TEXT, edited INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, kind TEXT, text TEXT, meta TEXT, created INTEGER, issue TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
 `);
@@ -90,17 +91,23 @@ const imageIn = (dir: string) =>
 
 interface Overrides { title?: string; artist?: string; artists?: string[]; producers?: string[]; album?: string; year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number }
 
-async function readMeta(abs: string, ov: Overrides = {}) {
+async function readMeta(abs: string, ov: Overrides = {}, origName = path.basename(abs)) {
   const m = await parseFile(abs, { duration: true, skipPostHeaders: true });
   const c = m.common;
-  const clean = cleanTags({ filename: path.basename(abs), title: c.title, artist: c.artist, artists: c.artists, album: c.album });
+  const clean = cleanTags({ filename: origName, title: c.title, artist: c.artist, artists: c.artists, album: c.album });
+  // Untagged files in an "Artist/Album/Song.mp3" tree: use the folder names.
+  const parts = path.relative(MUSIC, abs).split(path.sep);
+  if (!clean.artists.length && !ov.artist && !ov.artists?.length && parts.length >= 2 && parts[0] !== '.juice-tmp') {
+    clean.artists = [parts[0]];
+    if (!clean.album && parts.length >= 3) clean.album = parts[1];
+  }
   const artistList = (ov.artists?.length ? ov.artists : clean.artists).map(canon);
   const artist = canon(ov.artist || artistList[0] || '') || 'Unknown Artist';
   if (!artistList.length) artistList.push(artist);
   artistList[0] = artist;
   const date = ov.date || c.date || (c.year ? String(c.year) : undefined);
   return {
-    title: ov.title || clean.title || path.basename(abs, path.extname(abs)),
+    title: ov.title || clean.title || path.basename(origName, path.extname(origName)),
     artist, artists: [...new Set(artistList)],
     producers: ov.producers?.length ? ov.producers : clean.producers,
     album: ov.album || clean.album || 'Singles',
@@ -246,6 +253,37 @@ async function sendCover(req: Req, res: Res, id: string) {
   json(res, 404, { error: 'no cover' });
 }
 
+// ---- feedback -------------------------------------------------------------
+// Every submission is stored in the DB. If JUICE_GITHUB_TOKEN + JUICE_GITHUB_REPO ("owner/name") are set it also becomes a
+// GitHub issue labelled "feedback" with a machine-readable block, so Claude (or anyone) can pick it up with `gh api`.
+const GH_TOKEN = process.env.JUICE_GITHUB_TOKEN ?? '';
+const GH_REPO = process.env.JUICE_GITHUB_REPO ?? 'subpv/juice';
+const KINDS = ['bug', 'idea', 'other'];
+
+async function createIssue(id: number, user: string, kind: string, text: string, meta: Record<string, unknown>) {
+  const title = `[${kind}] ${text.replace(/\s+/g, ' ').slice(0, 70)}${text.length > 70 ? '…' : ''}`;
+  const body = [
+    '## Feedback from Juice',
+    `- **Type:** ${kind}`,
+    `- **From:** ${user}`,
+    ...Object.entries(meta).map(([k, v]) => `- **${k}:** ${String(v).slice(0, 200)}`),
+    '',
+    '### Message',
+    text,
+    '',
+    '<!-- juice-feedback ' + JSON.stringify({ id, kind, user, ...meta }) + ' -->',
+    '',
+    '_Task for Claude: read this feedback, find the relevant code in `app/` or `server/`, implement it, and mention this issue in the commit._',
+  ].join('\n');
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/issues`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'juice-server', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, body, labels: ['feedback', kind] }),
+  });
+  if (!r.ok) throw new Error(`GitHub ${r.status}`);
+  return ((await r.json()) as { html_url: string }).html_url;
+}
+
 // ---- upload -----------------------------------------------------------------
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120) || '_';
 
@@ -281,14 +319,17 @@ function upload(req: Req, res: Res, user: string) {
         genre: fields.genre || undefined, trackNo: num('trackNo'), discNo: num('discNo'),
       };
       let x;
-      try { x = await readMeta(tmp, ov); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
+      try { x = await readMeta(tmp, ov, filename); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
       const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
       await fsp.mkdir(dir, { recursive: true });
       const nn = x.trackNo ? String(x.trackNo).padStart(2, '0') + ' ' : '';
       let dest = path.join(dir, `${nn}${safe(x.title)}${ext}`);
       for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, `${nn}${safe(x.title)} (${i})${ext}`);
       await fsp.rename(tmp, dest);
-      const id = await indexFile(dest, user, ov);
+      const id = await indexFile(dest, user, {
+        title: x.title, artist: x.artist, artists: x.artists, producers: x.producers, album: x.album,
+        year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
+      });
       json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
     } catch (e) {
       console.error('upload failed', e);
@@ -354,6 +395,28 @@ async function api(req: Req, res: Res, url: URL) {
   }
 
   if (p === '/api/tracks' && m === 'GET') return json(res, 200, all('SELECT * FROM tracks ORDER BY artist, album, discNo, trackNo, title').map(trackJson));
+  if (p === '/api/feedback' && m === 'POST') {
+    const b = await readJson(req);
+    const text = String(b.text ?? '').trim().slice(0, 4000);
+    const kind = KINDS.includes(b.kind) ? b.kind : 'other';
+    if (text.length < 3) return json(res, 400, { error: 'please write a few words' });
+    const meta: Record<string, unknown> = {};
+    for (const k of ['screen', 'version', 'platform', 'nowPlaying', 'device']) if (b[k]) meta[k] = String(b[k]).slice(0, 200);
+    const id = Number(run('INSERT INTO feedback(user,kind,text,meta,created) VALUES(?,?,?,?,?)', user, kind, text, JSON.stringify(meta), Date.now()).lastInsertRowid);
+    let issue: string | undefined;
+    if (GH_TOKEN) {
+      try { issue = await createIssue(id, user, kind, text, meta); run('UPDATE feedback SET issue=? WHERE id=?', issue, id); }
+      catch (e) { console.warn('feedback -> GitHub failed:', (e as Error).message); }
+    }
+    return json(res, 201, { ok: true, id, issue });
+  }
+  // Markdown export of all feedback (newest first) – handy to paste to Claude if GitHub issues are not set up.
+  if (p === '/api/feedback.md' && m === 'GET') {
+    const md = all('SELECT * FROM feedback ORDER BY id DESC').map((r) =>
+      `## #${r.id} [${r.kind}] from ${r.user} – ${new Date(r.created).toISOString()}\n${Object.entries(JSON.parse(r.meta ?? '{}')).map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n${r.text}\n${r.issue ? `\nIssue: ${r.issue}\n` : ''}`).join('\n---\n\n');
+    res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+    return res.end(md || 'No feedback yet.\n');
+  }
   if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
   if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
 
@@ -446,7 +509,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; // large uploads
-server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'} maxUsers=${MAX_USERS}`));
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : 'db only'}`));
 
 rescan().catch(console.error);
 setInterval(() => rescan().catch(console.error), 15 * 60e3);

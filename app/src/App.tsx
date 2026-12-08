@@ -1,5 +1,7 @@
 import { useEffect } from 'preact/hooks';
 import { PlayerBar, Sheet } from './components';
+import { QueuePanel, queueOpen } from './queue';
+import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { refresh, session, toast, view } from './store';
@@ -24,8 +26,9 @@ export function App() {
             <Icon size={22} /><span>{label}</span>
           </button>
         ))}
+        <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
-      <main class="main">
+      <main class="main" key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
         {v.name === 'artists' && <Artists />}
@@ -44,6 +47,8 @@ export function App() {
       )}
       <PlayerBar />
       <Sheet />
+      {queueOpen.value && <QueuePanel />}
+      <FeedbackSheet />
       {toast.value && <div class="toast">{toast.value}</div>}
     </div>
   );

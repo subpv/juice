@@ -32,6 +32,7 @@ Apps → Discover Apps → **Custom App**:
 | Environment variables | `JUICE_USERS` = `yourname:your-password` (admin account(s), `name:pw;name2:pw2`) |
 | | `JUICE_INVITE_CODE` = your invite code (people sign up in the app with it; leave unset to disable sign-up) |
 | | `JUICE_MAX_USERS` = max accounts in total, e.g. `2` for you + one friend (default 5) |
+| | `JUICE_GITHUB_TOKEN` = optional: GitHub token so in-app feedback becomes issues in your repo (see below) |
 | | `JUICE_MAX_UPLOAD_MB` = optional upload cap in MB (default: no limit) |
 | Port | container `8080` → node port `30080` (any free port) |
 | Storage 1 | Host Path: your `music` dataset → mount path `/music` |
@@ -61,3 +62,11 @@ Notes
 - Login and invite-code guesses are rate-limited (10 tries / 10 min per address). Sign-out revokes the login token.
 - Public on purpose: the website/app code and the APK (`/app/juice.apk`). They contain no music and no secrets.
 - All accounts share one library and can edit/delete any song. Only give accounts to people you trust.
+
+## Feedback → GitHub issues (so Claude can read it)
+The app's "Send feedback" button stores every message on the server (`/data/juice.db`, export at `/api/feedback.md`).
+To also create a GitHub issue labelled `feedback` for each one (screen, app version, platform and playing song included):
+1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   Repository access: only `subpv/juice`. Permissions: **Issues → Read and write**.
+2. Add `JUICE_GITHUB_TOKEN: "<token>"` to the app's environment (and `JUICE_GITHUB_REPO: "owner/name"` if the repo is not `subpv/juice`). Restart the app.
+3. To act on feedback, tell Claude: "read the open feedback issues in subpv/juice and implement them".

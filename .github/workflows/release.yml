@@ -30,6 +30,8 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - name: Build web + sync Capacitor
         working-directory: app
+        env:
+          APP_VERSION: ${{ steps.v.outputs.version }}
         run: |
           npm ci --legacy-peer-deps
           npm run build
@@ -74,6 +76,7 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
+          build-args: APP_VERSION=${{ needs.apk.outputs.version }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/juice:latest
             ghcr.io/${{ github.repository_owner }}/juice:${{ needs.apk.outputs.version }}

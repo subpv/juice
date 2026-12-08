@@ -6,7 +6,9 @@ import {
 } from './store';
 import { DEFAULT_SERVER, login, register } from './api';
 import { signal } from '@preact/signals';
+declare const __APP_VERSION__: string;
 import { readTags } from './tags';
+import { feedbackOpen, platform } from './feedback';
 import { artistIndex, artistKey, byTrackNo, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useState } from 'preact/hooks';
@@ -25,7 +27,7 @@ export function Songs() {
     <>
       <PageHead title="Songs"><PlayAll list={list} /></PageHead>
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}
-      {loading.value && !list.length ? <p class="muted">Loading…</p> : list.length || error.value ? <TrackList list={list} /> : (
+      {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value ? <TrackList list={list} /> : (
         <p class="muted empty">Your library is empty. Upload music to your server and pull to refresh.</p>
       )}
     </>
@@ -37,7 +39,7 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
   return (
     <div class="grid">
       {groups.map(([name, list]) => (
-        <button class="card" onClick={() => (view.value = { name: 'collection', kind, key: name })}>
+        <button class="card" style={{ '--i': 0 }} onClick={() => (view.value = { name: 'collection', kind, key: name })}>
           <Cover src={list.find((t) => t.cover)?.cover} round={kind === 'artist'} />
           <div class="title">{name}</div>
           <div class="muted small">{kind === 'album' ? list[0].artist : `${list.length} songs`}</div>
@@ -154,7 +156,12 @@ export function Settings() {
           <button class="pill danger" onClick={logout}>Sign out</button>
         </div>
       </div>
-      <p class="muted small">Juice 0.1.0</p>
+      <div class="panel">
+        <b>Help make Juice better</b>
+        <span class="muted small">Found a bug or have an idea? It goes straight to the developer.</span>
+        <div class="row"><button class="pill" onClick={() => (feedbackOpen.value = true)}><I.Chat size={18} /> Send feedback</button></div>
+      </div>
+      <p class="muted small">Juice {__APP_VERSION__} · {platform()}</p>
     </>
   );
 }

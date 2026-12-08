@@ -5,6 +5,8 @@ import {
   addToPlaylist, createPlaylist, liked, player, playlists, removeFromPlaylist, toggleLike, view,
 } from './store';
 import type { Track } from './types';
+import { queueOpen } from './queue';
+import { effect } from '@preact/signals';
 import { fmt } from './util';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
@@ -24,6 +26,7 @@ export function Sheet() {
       <div class="sheet" onClick={(e) => e.stopPropagation()}>
         <h3>{t.title}</h3>
         <button class="row-btn" onClick={() => { player.playNext(t); close(); }}>Play next</button>
+        <button class="row-btn" onClick={() => { player.addToQueue(t); close(); }}>Add to queue</button>
         <div class="muted small">Add to playlist</div>
         {playlists.value.filter((p) => p.id !== 'liked').map((p) => (
           <button class="row-btn" onClick={() => { addToPlaylist(p.id, t.id); close(); }}>{p.name}</button>
@@ -44,7 +47,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   return (
     <div class="tracks">
       {list.map((t, i) => (
-        <div key={t.id + i} class={'track' + (cur?.id === t.id ? ' active' : '')} onDblClick={() => player.playList(context ?? list, i)}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '')} onDblClick={() => player.playList(context ?? list, i)}
           onClick={(e) => { if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}>
           <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
           <Cover src={t.cover} size={44} />
@@ -96,13 +99,40 @@ export const Seek = () => (
 );
 
 export const nowOpen = signal(false);
+const nowClosing = signal(false);
+const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
+
+/** Average colour of the cover → used to tint the now-playing background. */
+export const tint = signal('247, 103, 7');
+const tints = new Map<string, string>();
+effect(() => {
+  const src = player.current.value?.cover;
+  if (!src) return void (tint.value = '247, 103, 7');
+  const hit = tints.get(src);
+  if (hit) return void (tint.value = hit);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 8;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data;
+      let r = 0, gr = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; gr += d[i + 1]; b += d[i + 2]; n++; }
+      const v = `${Math.round(r / n)}, ${Math.round(gr / n)}, ${Math.round(b / n)}`;
+      tints.set(src, v);
+      if (player.current.value?.cover === src) tint.value = v;
+    } catch { /* tainted canvas: keep default */ }
+  };
+  img.src = src;
+});
 
 export function PlayerBar() {
   const t = player.current.value;
   if (!t) return null;
   return (
     <>
-      <div class="playerbar" onClick={(e) => { if (matchMedia('(max-width:800px)').matches && !(e.target as HTMLElement).closest('button')) nowOpen.value = true; }}>
+      <div class="playerbar" style={{ '--tint': tint.value }} onClick={(e) => { if (matchMedia('(max-width:800px)').matches && !(e.target as HTMLElement).closest('button')) nowOpen.value = true; }}>
         <div class="np">
           <Cover src={t.cover} size={52} />
           <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>
@@ -110,24 +140,26 @@ export function PlayerBar() {
         </div>
         <div class="center"><Controls /><Seek /></div>
         <div class="vol">
-          <I.Music size={18} />
+          <button class={'icon' + (queueOpen.value ? ' on' : '')} aria-label="Queue" onClick={() => (queueOpen.value = !queueOpen.value)}><I.Queue size={20} /></button>
           <input type="range" min={0} max={1} step={0.01} value={player.volume.value}
             style={{ '--p': `${player.volume.value * 100}%` }} aria-label="Volume"
             onInput={(e) => (player.volume.value = Number((e.target as HTMLInputElement).value))} />
         </div>
+        <button class="icon qmini" aria-label="Queue" onClick={() => (queueOpen.value = true)}><I.Queue size={22} /></button>
         <button class="play mini" aria-label="Play/Pause" onClick={() => player.toggle()}>{player.playing.value ? <I.Pause /> : <I.Play />}</button>
         <div class="miniprog" style={{ width: `${(player.position.value / (player.duration.value || 1)) * 100}%` }} />
       </div>
       {nowOpen.value && (
-        <div class="nowplaying">
-          <button class="icon close" aria-label="Close" onClick={() => (nowOpen.value = false)}><I.Down size={28} /></button>
-          <Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} />
+        <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}>
+          <button class="icon close" aria-label="Close" onClick={closeNow}><I.Down size={28} /></button>
+          <div class={'npcover' + (player.playing.value ? ' playing' : '')}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">
             <div><div class="title big">{t.title}</div><div class="muted">{t.artist} · {t.album}</div></div>
             <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart size={26} on={liked.value.has(t.id)} /></button>
           </div>
           <Seek />
           <Controls big />
+          <button class="link small" onClick={() => (queueOpen.value = true)}><I.Queue size={16} /> Up next ({Math.max(0, player.queue.value.length - player.index.value - 1)})</button>
         </div>
       )}
     </>

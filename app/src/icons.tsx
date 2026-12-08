@@ -21,3 +21,7 @@ export const Down = P('M6 9l6 6 6-6', false);
 export const Dots = P('M12 5h.01M12 12h.01M12 19h.01', false);
 export const Up = P('M12 19V5M5 12l7-7 7 7', false);
 export const Trash = P('M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6', false);
+export const X = P('M18 6 6 18M6 6l12 12', false);
+export const Grip = P('M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', false);
+export const Queue = P('M3 6h13M3 12h13M3 18h7M18 15v6M15 18h6', false);
+export const Chat = P('M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', false);
