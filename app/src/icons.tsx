@@ -1,0 +1,22 @@
+const P = (d: string, fill = true) => ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke={fill ? 'none' : 'currentColor'} stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={d} /></svg>
+);
+export const Play = P('M8 5v14l11-7z');
+export const Pause = P('M6 5h4v14H6zM14 5h4v14h-4z');
+export const Next = P('M6 18l8.5-6L6 6v12zM16 6h2v12h-2z');
+export const Prev = P('M6 6h2v12H6zM9.5 12l8.5 6V6z');
+export const Shuffle = P('M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5', false);
+export const Repeat = P('M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3', false);
+export const Heart = ({ on, size = 20 }: { on?: boolean; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+);
+export const Music = P('M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', false);
+export const Disc = P('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', false);
+export const User = P('M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', false);
+export const List = P('M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', false);
+export const Search = P('M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.3-4.3', false);
+export const Gear = P('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', false);
+export const Plus = P('M12 5v14M5 12h14', false);
+export const Down = P('M6 9l6 6 6-6', false);
+export const Dots = P('M12 5h.01M12 12h.01M12 19h.01', false);
+export const Trash = P('M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6', false);

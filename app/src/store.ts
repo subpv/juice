@@ -1,0 +1,241 @@
+import { computed, effect, signal } from '@preact/signals';
+import {
+  AuthError, DemoBackend, HttpBackend, loadSession, saveSession,
+  type Backend, type Session,
+} from './api';
+import type { Playlist, Repeat, Track, View } from './types';
+
+export const session = signal<Session | null>(loadSession());
+export const tracks = signal<Track[]>([]);
+export const playlists = signal<Playlist[]>([]);
+export const loading = signal(false);
+export const error = signal('');
+export const view = signal<View>({ name: 'songs' });
+export const query = signal('');
+export const toast = signal('');
+
+let backend: Backend | null = null;
+
+export const trackById = computed(() => new Map(tracks.value.map((t) => [t.id, t])));
+export const liked = computed(() => new Set(playlists.value.find((p) => p.id === 'liked')?.trackIds ?? []));
+
+export function showToast(msg: string) {
+  toast.value = msg;
+  setTimeout(() => toast.value === msg && (toast.value = ''), 2200);
+}
+
+export function logout() {
+  player.stop();
+  saveSession(null);
+  session.value = null;
+  tracks.value = [];
+  playlists.value = [];
+  backend = null;
+}
+
+export async function refresh() {
+  const s = session.value;
+  if (!s) return;
+  backend = s.mode === 'demo' ? new DemoBackend() : new HttpBackend(s, logout);
+  loading.value = true;
+  error.value = '';
+  try {
+    const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
+    tracks.value = t;
+    playlists.value = p.some((x) => x.id === 'liked') ? p : [{ id: 'liked', name: 'Liked Songs', trackIds: [] }, ...p];
+  } catch (e) {
+    if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
+  } finally {
+    loading.value = false;
+  }
+}
+
+export function startSession(s: Session) {
+  saveSession(s);
+  session.value = s;
+  view.value = { name: 'songs' };
+  refresh();
+}
+
+// ---- playlists ------------------------------------------------------------
+async function persist(p: Playlist) {
+  try {
+    await backend?.savePlaylist(p);
+  } catch (e) {
+    showToast('Could not save playlist: ' + (e as Error).message);
+  }
+}
+function upsert(p: Playlist) {
+  const all = playlists.value;
+  playlists.value = all.some((x) => x.id === p.id) ? all.map((x) => (x.id === p.id ? p : x)) : [...all, p];
+  return persist(p);
+}
+export function createPlaylist(name: string, trackIds: string[] = []) {
+  const p = { id: crypto.randomUUID(), name: name.trim() || 'New playlist', trackIds };
+  upsert(p);
+  return p;
+}
+export function renamePlaylist(id: string, name: string) {
+  const p = playlists.value.find((x) => x.id === id);
+  if (p && name.trim()) upsert({ ...p, name: name.trim() });
+}
+export function deletePlaylist(id: string) {
+  playlists.value = playlists.value.filter((p) => p.id !== id);
+  backend?.deletePlaylist(id).catch(() => showToast('Delete failed'));
+}
+export function addToPlaylist(id: string, trackId: string) {
+  const p = playlists.value.find((x) => x.id === id);
+  if (!p || p.trackIds.includes(trackId)) return showToast('Already in playlist');
+  upsert({ ...p, trackIds: [...p.trackIds, trackId] });
+  showToast(`Added to ${p.name}`);
+}
+export function removeFromPlaylist(id: string, trackId: string) {
+  const p = playlists.value.find((x) => x.id === id);
+  if (p) upsert({ ...p, trackIds: p.trackIds.filter((t) => t !== trackId) });
+}
+export function toggleLike(trackId: string) {
+  const p = playlists.value.find((x) => x.id === 'liked') ?? { id: 'liked', name: 'Liked Songs', trackIds: [] };
+  upsert({
+    ...p,
+    trackIds: p.trackIds.includes(trackId) ? p.trackIds.filter((t) => t !== trackId) : [...p.trackIds, trackId],
+  });
+}
+
+// ---- player ---------------------------------------------------------------
+class Player {
+  audio = new Audio();
+  queue = signal<Track[]>([]);
+  index = signal(-1);
+  playing = signal(false);
+  position = signal(0);
+  duration = signal(0);
+  shuffle = signal(false);
+  repeat = signal<Repeat>('off');
+  volume = signal(Number(localStorage.getItem('juice.volume') ?? 0.9));
+  current = computed(() => this.queue.value[this.index.value] ?? null);
+  private original: Track[] = [];
+
+  constructor() {
+    const a = this.audio;
+    a.preload = 'auto';
+    a.volume = this.volume.value;
+    a.addEventListener('timeupdate', () => (this.position.value = a.currentTime));
+    a.addEventListener('durationchange', () => (this.duration.value = isFinite(a.duration) ? a.duration : 0));
+    a.addEventListener('play', () => (this.playing.value = true));
+    a.addEventListener('pause', () => (this.playing.value = false));
+    a.addEventListener('ended', () => this.next(true));
+    a.addEventListener('error', () => {
+      showToast('Cannot play this file');
+      this.next(true);
+    });
+    effect(() => {
+      a.volume = this.volume.value;
+      localStorage.setItem('juice.volume', String(this.volume.value));
+    });
+    effect(() => this.syncMediaSession());
+    this.bindMediaKeys();
+  }
+
+  playList(list: Track[], start = 0) {
+    this.original = list;
+    const q = this.shuffle.value ? this.shuffled(list, list[start]) : list;
+    this.queue.value = q;
+    this.load(this.shuffle.value ? 0 : start);
+  }
+  private shuffled(list: Track[], first?: Track) {
+    const rest = list.filter((t) => t !== first);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return first ? [first, ...rest] : rest;
+  }
+  private load(i: number) {
+    const t = this.queue.value[i];
+    if (!t) return;
+    this.index.value = i;
+    this.position.value = 0;
+    this.audio.src = t.url;
+    this.audio.play().catch(() => {});
+  }
+  toggle() {
+    if (!this.current.value) return;
+    this.audio.paused ? this.audio.play().catch(() => {}) : this.audio.pause();
+  }
+  next(auto = false) {
+    const q = this.queue.value;
+    if (!q.length) return;
+    if (auto && this.repeat.value === 'one') {
+      this.audio.currentTime = 0;
+      return void this.audio.play();
+    }
+    const n = this.index.value + 1;
+    if (n < q.length) this.load(n);
+    else if (this.repeat.value === 'all') this.load(0);
+    else {
+      this.audio.pause();
+      this.audio.currentTime = 0;
+    }
+  }
+  prev() {
+    if (this.audio.currentTime > 3) this.audio.currentTime = 0;
+    else if (this.index.value > 0) this.load(this.index.value - 1);
+    else this.audio.currentTime = 0;
+  }
+  seek(s: number) {
+    this.audio.currentTime = s;
+    this.position.value = s;
+  }
+  toggleShuffle() {
+    const cur = this.current.value;
+    this.shuffle.value = !this.shuffle.value;
+    if (!this.queue.value.length) return;
+    this.queue.value = this.shuffle.value ? this.shuffled(this.original, cur ?? undefined) : this.original;
+    this.index.value = cur ? Math.max(0, this.queue.value.indexOf(cur)) : -1;
+  }
+  cycleRepeat() {
+    this.repeat.value = ({ off: 'all', all: 'one', one: 'off' } as const)[this.repeat.value];
+  }
+  playNext(t: Track) {
+    if (!this.queue.value.length) return this.playList([t]);
+    const q = [...this.queue.value];
+    q.splice(this.index.value + 1, 0, t);
+    this.queue.value = q;
+    showToast('Playing next');
+  }
+  stop() {
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.queue.value = [];
+    this.index.value = -1;
+    this.position.value = this.duration.value = 0;
+  }
+
+  private syncMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const t = this.current.value;
+    if (!t) return void (navigator.mediaSession.metadata = null);
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      artwork: t.cover ? [{ src: t.cover, sizes: '512x512' }] : [],
+    });
+  }
+  private bindMediaKeys() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const set = (a: MediaSessionAction, f: MediaSessionActionHandler) => {
+      try { ms.setActionHandler(a, f); } catch {}
+    };
+    set('play', () => this.audio.play());
+    set('pause', () => this.audio.pause());
+    set('previoustrack', () => this.prev());
+    set('nexttrack', () => this.next());
+    set('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));
+    effect(() => {
+      ms.playbackState = this.playing.value ? 'playing' : 'paused';
+    });
+  }
+}
+export const player = new Player();
