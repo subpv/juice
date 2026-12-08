@@ -306,3 +306,13 @@ img{-webkit-user-drag:none;user-drag:none}
 .sleepbtn small{position:absolute;top:3px;right:6px;font-size:10px;font-weight:800}
 /* toast: centre with `translate` (the rise animation owns `transform`), never wider than the screen */
 .toast{transform:none;translate:-50% 0;width:max-content;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 8px 24px #0008}
+
+/* ---- more polish ---- */
+.cover img{opacity:0;transition:opacity .35s ease}.cover img.in{opacity:1}
+.tnum{font-variant-numeric:tabular-nums}
+.play.buffering{position:relative}
+.play.buffering::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:3px solid transparent;border-top-color:var(--accent);animation:spin .8s linear infinite}
+.controls.big .play.buffering::after{border-top-color:#fff}
+.offline{position:fixed;top:0;left:0;right:0;z-index:36;text-align:center;font-size:12px;font-weight:700;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;background:#3a1c1c;color:#ff9b9b;animation:slidedown .3s var(--ease)}
+.skeleton-card{animation:rise .4s var(--ease) both}.skeleton-card .cover,.skeleton-card b{background:linear-gradient(90deg,var(--hover) 25%,#2c2c36 50%,var(--hover) 75%);background-size:400px 100%;animation:shimmer 1.3s infinite linear}
+.skeleton-card b{display:block;height:12px;border-radius:6px;margin-top:8px;width:70%}.skeleton-card b+b{width:45%;height:10px}

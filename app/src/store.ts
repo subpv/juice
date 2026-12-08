@@ -127,6 +127,9 @@ class Player {
   repeat = signal<Repeat>('off');
   volume = signal(Number(localStorage.getItem('juice.volume') ?? 0.9));
   current = computed(() => this.queue.value[this.index.value] ?? null);
+  buffering = signal(false);
+  private pre = new Audio();
+  private preFor = '';
   private original: Track[] = [];
   /** false only when the user (or a media key) paused on purpose */
   private wantPlay = false;
@@ -135,7 +138,16 @@ class Player {
     const a = this.audio;
     a.preload = 'auto';
     a.volume = this.volume.value;
-    a.addEventListener('timeupdate', () => (this.position.value = a.currentTime));
+    a.addEventListener('timeupdate', () => {
+      this.position.value = a.currentTime;
+      // warm up the next song once this one is well under way, so skipping/auto-advance has no gap
+      if (a.duration > 0 && a.currentTime / a.duration > 0.4) {
+        const n = this.queue.value[this.index.value + 1];
+        if (n && this.preFor !== n.id) { this.preFor = n.id; this.pre.preload = 'auto'; this.pre.src = n.url; }
+      }
+    });
+    a.addEventListener('waiting', () => (this.buffering.value = true));
+    for (const ev of ['playing', 'canplay', 'pause', 'error', 'emptied']) a.addEventListener(ev, () => (this.buffering.value = false));
     a.addEventListener('durationchange', () => (this.duration.value = isFinite(a.duration) ? a.duration : 0));
     a.addEventListener('play', () => { this.playing.value = true; this.wantPlay = true; });
     a.addEventListener('pause', () => {

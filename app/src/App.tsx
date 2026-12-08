@@ -1,10 +1,11 @@
 import { useEffect } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
-import { loading, refresh, session, toast, view } from './store';
+import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
 import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
 
@@ -13,8 +14,28 @@ const NAV = [
   ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
+const online = signal(navigator.onLine);
+
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
+  useEffect(() => {
+    const on = () => (online.value = true), off = () => (online.value = false);
+    addEventListener('online', on); addEventListener('offline', off);
+    return () => { removeEventListener('online', on); removeEventListener('offline', off); };
+  }, []);
+  // Desktop keyboard: Space play/pause, Ctrl+←/→ previous/next, "/" search
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input,textarea,select,[contenteditable]')) return;
+      if (e.code === 'Space' && !el.closest('button')) { e.preventDefault(); player.toggle(); }
+      else if (e.ctrlKey && e.key === 'ArrowRight') player.next();
+      else if (e.ctrlKey && e.key === 'ArrowLeft') player.prev();
+      else if (e.key === '/') { e.preventDefault(); view.value = { name: 'search' }; }
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
   // Android back button: close things in order, go back from an album, otherwise just minimise (music keeps playing)
   useEffect(() => {
     let h: { remove: () => void } | undefined;
@@ -99,6 +120,7 @@ export function App() {
         ))}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
+      {!online.value && <div class="offline" role="status">You’re offline — songs from your server can’t load</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
       <main class={'main' + (v.name === 'collection' ? ' push' : '')} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'songs' && <Songs />}

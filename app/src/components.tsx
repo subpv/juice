@@ -13,7 +13,7 @@ import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
   <div class={'cover' + (round ? ' round' : '')} style={size ? { width: size, height: size } : undefined}>
-    {src ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
+    {src ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} ref={(el) => { if (el?.complete && el.naturalWidth) el.classList.add('in'); }} onLoad={(e) => (e.currentTarget as HTMLElement).classList.add('in')} /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
   </div>
 );
 
@@ -46,6 +46,7 @@ export function Sheet() {
 /** Swipe a song to the right = "Play next". */
 const trackSwipe = (t: Track) => gesture({
   ignore: 'button',
+  hold() { buzz(25); sheetTrack.value = t; },
   move(el, axis, dx) {
     if (axis !== 'x') return;
     const d = Math.max(0, Math.min(dx, 140));
@@ -108,7 +109,7 @@ export function Controls({ big }: { big?: boolean }) {
     <div class={'controls' + (big ? ' big' : '')}>
       <button class={'icon' + (p.shuffle.value ? ' on' : '')} aria-label="Shuffle" onClick={() => p.toggleShuffle()}><I.Shuffle size={20} /></button>
       <button class="icon" aria-label="Previous" onClick={() => p.prev()}><I.Prev size={s} /></button>
-      <button class="play" aria-label={p.playing.value ? 'Pause' : 'Play'} onClick={() => p.toggle()}>{p.playing.value ? <I.Pause size={s} /> : <I.Play size={s} />}</button>
+      <button class={'play' + (p.buffering.value ? ' buffering' : '')} aria-label={p.playing.value ? 'Pause' : 'Play'} onClick={() => p.toggle()}>{p.playing.value ? <I.Pause size={s} /> : <I.Play size={s} />}</button>
       <button class="icon" aria-label="Next" onClick={() => p.next()}><I.Next size={s} /></button>
       <button class={'icon' + (p.repeat.value !== 'off' ? ' on' : '')} aria-label="Repeat" onClick={() => p.cycleRepeat()}>
         <I.Repeat size={20} />{p.repeat.value === 'one' ? <sup>1</sup> : null}
@@ -117,15 +118,21 @@ export function Controls({ big }: { big?: boolean }) {
   );
 }
 
-export const Seek = () => (
-  <div class="seek">
-    <span class="muted small">{fmt(player.position.value)}</span>
-    <input type="range" min={0} max={player.duration.value || 1} step={0.5} value={player.position.value}
-      style={{ '--p': `${(player.position.value / (player.duration.value || 1)) * 100}%` }}
-      aria-label="Seek" onInput={(e) => player.seek(Number((e.target as HTMLInputElement).value))} />
-    <span class="muted small">{fmt(player.duration.value)}</span>
-  </div>
-);
+export function Seek() {
+  // while scrubbing, only move the knob; jump the audio once, when the finger lifts (no stutter)
+  const [scrub, setScrub] = useState<number | null>(null);
+  const pos = scrub ?? player.position.value, dur = player.duration.value || 1;
+  return (
+    <div class="seek">
+      <span class="muted small tnum">{fmt(pos)}</span>
+      <input type="range" min={0} max={dur} step={0.5} value={pos}
+        style={{ '--p': `${(pos / dur) * 100}%` }} aria-label="Seek"
+        onInput={(e) => setScrub(Number((e.target as HTMLInputElement).value))}
+        onChange={(e) => { player.seek(Number((e.target as HTMLInputElement).value)); setScrub(null); }} />
+      <span class="muted small tnum">{fmt(player.duration.value)}</span>
+    </div>
+  );
+}
 
 export const nowOpen = signal(false);
 const nowClosing = signal(false);
@@ -243,7 +250,7 @@ export function PlayerBar() {
             onInput={(e) => (player.volume.value = Number((e.target as HTMLInputElement).value))} />
         </div>
         <button class="icon qmini" aria-label="Queue" onClick={() => (queueOpen.value = true)}><I.Queue size={22} /></button>
-        <button class="play mini" aria-label="Play/Pause" onClick={() => player.toggle()}>{player.playing.value ? <I.Pause /> : <I.Play />}</button>
+        <button class={'play mini' + (player.buffering.value ? ' buffering' : '')} aria-label="Play/Pause" onClick={() => player.toggle()}>{player.playing.value ? <I.Pause /> : <I.Play />}</button>
         <div class="miniprog" style={{ width: `${(player.position.value / (player.duration.value || 1)) * 100}%` }} />
       </div>
       {nowOpen.value && (

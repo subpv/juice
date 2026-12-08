@@ -60,7 +60,12 @@ export function Songs() {
   );
 }
 
+const GridSkeleton = () => (
+  <div class="grid">{Array.from({ length: 8 }, (_, i) => <div class="card skeleton-card" style={{ animationDelay: `${i * 70}ms` }}><div class="cover" /><b /><b /></div>)}</div>
+);
+
 function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | 'artist' }) {
+  if (!groups.length && loading.value) return <GridSkeleton />;
   if (!groups.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="grid">
