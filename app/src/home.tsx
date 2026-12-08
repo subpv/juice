@@ -1,5 +1,6 @@
 import { computed } from '@preact/signals';
 import { Cover } from './components';
+import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
@@ -38,7 +39,7 @@ function Shelf({ title, children }: { title: string; children: preact.ComponentC
   return (
     <section class="shelf">
       <h2>{title}</h2>
-      <div class="shelf-row">{children}</div>
+      <div class="shelf-row" ref={shelfScroll}>{children}</div>
     </section>
   );
 }

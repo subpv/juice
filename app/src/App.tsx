@@ -99,6 +99,30 @@ export function App() {
     });
     return sub;
   }, []);
+  // Swipe left/right on a Library page = next/previous tab (Songs · Albums · Artists · Playlists)
+  useEffect(() => {
+    let s: { x: number; y: number; t: number; row: boolean } | null = null;
+    const down = (e: PointerEvent) => {
+      const el = e.target as HTMLElement;
+      const v = view.value;
+      s = e.pointerType === 'mouse' || !LIB.includes(v.name) || e.clientX < 28 || el.closest('input,textarea,.chips,.scrubber,.shelf-row,.sheet,.queue,.nowplaying,.dlg,.dlg-scrim,.scrim')
+        ? null : { x: e.clientX, y: e.clientY, t: Date.now(), row: !!el.closest('.track') };
+    };
+    const up = (e: PointerEvent) => {
+      if (!s) return;
+      const dx = e.clientX - s.x, dy = Math.abs(e.clientY - s.y), row = s.row;
+      s = null;
+      if (Math.abs(dx) < 70 || dy > Math.abs(dx) * 0.55) return;
+      if (row && dx > 0) return; // swipe right on a song = "play next"
+      const i = LIB.indexOf(view.value.name);
+      const n = i + (dx < 0 ? 1 : -1);
+      if (n < 0 || n >= LIB.length) return;
+      buzz(8);
+      view.value = { name: LIB[n] } as never;
+    };
+    addEventListener('pointerdown', down); addEventListener('pointerup', up);
+    return () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); };
+  }, []);
   // Swipe in from the left screen edge = back (album / artist / playlist → list)
   useEffect(() => {
     let s: { x: number; y: number } | null = null;

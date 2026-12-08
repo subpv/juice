@@ -85,3 +85,41 @@ export const justSwiped = () => Date.now() - swiped.at < 350;
 
 /** Tiny haptic tick (Android WebView supports vibrate). */
 export const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
+
+
+/** Horizontal shelf: native vertical scrolling always wins (touch-action: pan-y); sideways drags are handled here, with momentum. */
+export function shelfScroll(el: HTMLElement | null) {
+  const h = el as (HTMLElement & { __sh?: boolean }) | null;
+  if (!h || h.__sh) return;
+  h.__sh = true;
+  let id = -1, x0 = 0, y0 = 0, sl = 0, mode: '' | 'x' | 'y' = '', lastX = 0, lastT = 0, v = 0, raf = 0, endedAt = 0;
+  h.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    cancelAnimationFrame(raf);
+    id = e.pointerId; x0 = lastX = e.clientX; y0 = e.clientY; sl = h.scrollLeft; mode = ''; v = 0; lastT = e.timeStamp;
+  });
+  h.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if (!mode) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.6) { mode = 'x'; try { h.setPointerCapture(id); } catch { /* ignore */ } }
+      else if (Math.abs(dy) > 8) mode = 'y';
+    }
+    if (mode !== 'x') return;
+    h.scrollLeft = sl - dx;
+    const dt = e.timeStamp - lastT;
+    if (dt > 0) v = 0.8 * v + 0.2 * ((lastX - e.clientX) / dt);
+    lastX = e.clientX; lastT = e.timeStamp;
+  });
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== id) return;
+    id = -1;
+    if (mode !== 'x') return;
+    endedAt = Date.now();
+    const step = () => { h.scrollLeft += v * 16; v *= 0.95; if (Math.abs(v) > 0.03) raf = requestAnimationFrame(step); };
+    if (Math.abs(v) > 0.1) raf = requestAnimationFrame(step);
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  // a drag must not count as a tap on the card under the finger
+  h.addEventListener('click', (e) => { if (Date.now() - endedAt < 300) { e.stopPropagation(); e.preventDefault(); } }, true);
+}

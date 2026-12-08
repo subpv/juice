@@ -20356,6 +20356,7 @@ if (!USERS.size && !INVITE) {
 }
 fs2.mkdirSync(MUSIC, { recursive: true });
 fs2.mkdirSync(path.join(DATA, "covers"), { recursive: true });
+fs2.mkdirSync(path.join(DATA, "artists"), { recursive: true });
 fs2.mkdirSync(path.join(MUSIC, ".juice-tmp"), { recursive: true });
 var db = new DatabaseSync(path.join(DATA, "juice.db"));
 db.exec(`
@@ -20367,6 +20368,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   duration REAL, hasCover INTEGER DEFAULT 0, uploadedBy TEXT, edited INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, kind TEXT, text TEXT, meta TEXT, created INTEGER, issue TEXT);
+CREATE TABLE IF NOT EXISTS artist_images(key TEXT PRIMARY KEY, ext TEXT, rev INTEGER);
 CREATE TABLE IF NOT EXISTS lyrics(trackId TEXT PRIMARY KEY, text TEXT, synced INTEGER, source TEXT);
 CREATE TABLE IF NOT EXISTS plays(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, trackId TEXT, at INTEGER);
 CREATE INDEX IF NOT EXISTS plays_user ON plays(user, at);
@@ -21137,6 +21139,37 @@ Issue: ${r.issue}
 ` : ""}`).join("\n---\n\n");
     res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8" });
     return res.end(md || "No feedback yet.\n");
+  }
+  if (p === "/api/artist-images" && m === "GET") return json(res, 200, Object.fromEntries(all("SELECT key,rev FROM artist_images").map((r) => [r.key, r.rev])));
+  if (p === "/api/artists/image") {
+    const key = (url.searchParams.get("key") ?? "").slice(0, 200);
+    if (!key) return json(res, 400, { error: "missing key" });
+    const file = (ext) => path.join(DATA, "artists", crypto.createHash("sha1").update(key).digest("hex") + ext);
+    const row = get("SELECT ext FROM artist_images WHERE key=?", key);
+    if (m === "GET") {
+      if (!row) return json(res, 404, { error: "no picture" });
+      const f = file(row.ext);
+      return sendFile(req, res, f, row.ext === ".png" ? "image/png" : "image/jpeg", fs2.statSync(f));
+    }
+    if (m === "PUT") {
+      try {
+        const data = await readBuffer2(req, 12 * 1024 * 1024);
+        const png = data.subarray(0, 4).toString("hex") === "89504e47", jpg = data.subarray(0, 3).toString("hex") === "ffd8ff";
+        if (!png && !jpg) return json(res, 400, { error: "not a PNG or JPEG image" });
+        for (const e of [".jpg", ".png"]) await fsp.rm(file(e), { force: true });
+        await fsp.writeFile(file(png ? ".png" : ".jpg"), data);
+        const rev = Date.now();
+        run("INSERT INTO artist_images(key,ext,rev) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET ext=excluded.ext,rev=excluded.rev", key, png ? ".png" : ".jpg", rev);
+        return json(res, 200, { ok: true, rev });
+      } catch (e) {
+        return json(res, 400, { error: e.message });
+      }
+    }
+    if (m === "DELETE") {
+      for (const e of [".jpg", ".png"]) await fsp.rm(file(e), { force: true });
+      run("DELETE FROM artist_images WHERE key=?", key);
+      return json(res, 200, { ok: true });
+    }
   }
   if (p === "/api/tracks" && m === "PATCH") {
     const b = await readJson(req);

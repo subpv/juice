@@ -114,6 +114,16 @@ export class HttpBackend implements Backend {
     if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`);
   }
+  async listArtistImages(): Promise<Record<string, number>> { return this.acct('/api/artist-images', 'GET'); }
+  artistImageUrl(key: string, rev: number) { return `${this.s.serverUrl}/api/artists/image?token=${encodeURIComponent(this.s.token)}&key=${encodeURIComponent(key)}&v=${rev}`; }
+  async setArtistImage(key: string, file: Blob): Promise<number> {
+    const res = await fetch(`${this.s.serverUrl}/api/artists/image?key=${encodeURIComponent(key)}`, { method: 'PUT', headers: { Authorization: `Bearer ${this.s.token}` }, body: file });
+    if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error ?? `Server answered ${res.status}`);
+    return d.rev;
+  }
+  removeArtistImage(key: string) { return this.acct(`/api/artists/image?key=${encodeURIComponent(key)}`, 'DELETE'); }
   async getLyrics(id: string): Promise<Lyrics | null> {
     const res = await fetch(`${this.s.serverUrl}/api/tracks/${id}/lyrics`, { headers: { Authorization: `Bearer ${this.s.token}` } });
     return res.ok ? res.json() : null;

@@ -21,6 +21,9 @@ let backend: Backend | null = null;
 /** Account calls (password, devices). Only the HTTP backend has them. */
 export const account = () => { if (!(backend instanceof HttpBackend)) throw new Error('Not signed in'); return backend; };
 
+/** Artist pictures set by you (artist key → revision). Artists without one borrow an album cover. */
+export const artistImages = signal<Record<string, number>>({});
+export const artistImg = (key: string) => (key in artistImages.value && session.value ? account().artistImageUrl(key, artistImages.value[key]) : undefined);
 export const trackById = computed(() => new Map(tracks.value.map((t) => [t.id, t])));
 export const liked = computed(() => new Set(playlists.value.find((p) => p.id === 'liked')?.trackIds ?? []));
 
@@ -40,6 +43,7 @@ export function logout() {
   localStorage.removeItem('juice.last');
   localStorage.removeItem('juice.lib');
   home.value = null;
+  artistImages.value = {};
   backend = null;
 }
 
@@ -57,6 +61,7 @@ export async function refresh() {
   error.value = '';
   try {
     loadHome();
+    if (backend instanceof HttpBackend) backend.listArtistImages().then((m) => (artistImages.value = m)).catch(() => {});
     const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
     tracks.value = t;
     player.restore(new Map(t.map((x) => [x.id, x])));

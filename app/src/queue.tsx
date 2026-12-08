@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cover } from './components';
 import * as I from './icons';
 import { player } from './store';
@@ -12,12 +12,44 @@ const ROW = 60; // px, keep in sync with .qrow height in styles.css
 export function QueuePanel() {
   const [drag, setDrag] = useState<{ from: number; to: number; dy: number } | null>(null);
   const start = useRef(0);
+  const tapY = useRef(0); // a vertical drag (scrolling) must not count as a tap on a row
   const cur = player.index.value;
   const q = player.queue.value;
   const upcoming = q.slice(cur + 1);
   const total = upcoming.reduce((s, t) => s + t.duration, 0);
   const close = () => (queueOpen.value = false);
   const grab = isPhone() ? dismissDown('.queue', close) : {};
+  const panel = useRef<HTMLElement>(null);
+  // Swipe down anywhere on the panel closes it – as long as the list is scrolled to the top (otherwise it just scrolls).
+  useEffect(() => {
+    const el = panel.current;
+    if (!el || !isPhone()) return;
+    let on = false, mode: '' | 'y' | 'n' = '', x0 = 0, y0 = 0, t0 = 0, dy = 0;
+    const start = (e: TouchEvent) => {
+      on = el.scrollTop <= 0 && !(e.target as HTMLElement).closest('.handle,.qhead');
+      mode = ''; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (!on) return;
+      dy = e.touches[0].clientY - y0;
+      const dx = e.touches[0].clientX - x0;
+      if (!mode && (Math.abs(dy) > 8 || Math.abs(dx) > 8)) mode = dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.2 && el.scrollTop <= 0 ? 'y' : 'n';
+      if (mode !== 'y') return;
+      e.preventDefault();
+      el.style.transition = 'none'; el.style.translate = `0 ${Math.max(0, dy)}px`;
+    };
+    const end = () => {
+      if (mode !== 'y') return;
+      mode = '';
+      el.style.transition = 'translate .25s cubic-bezier(.2,.8,.2,1)';
+      if (dy > 110 || (dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5)) { el.style.translate = '0 100%'; setTimeout(close, 200); }
+      else el.style.translate = '';
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); };
+  }, []);
   const rowSwipe = (i: number) => gesture({
     ignore: '.handle,.icon',
     move(el, axis, dx) { if (axis === 'x') { el.style.transition = 'none'; el.style.translate = `${Math.min(0, dx)}px 0`; el.style.opacity = String(1 - Math.min(0.6, Math.abs(dx) / 300)); } },
@@ -54,7 +86,7 @@ export function QueuePanel() {
 
   return (
     <div class="scrim queue-scrim" onClick={close}>
-      <aside class="queue" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Queue">
+      <aside class="queue" ref={panel} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Queue">
         <header class="qhead" {...grab}>
           <span class="grabber" aria-hidden="true" />
           <h2>Queue</h2>
@@ -83,7 +115,7 @@ export function QueuePanel() {
               <div key={t.id + ':' + (cur + 1 + i)} class={'qrow' + (dragging ? ' dragging' : '')} style={{
                 transform: `translateY(${dragging ? drag!.dy : shift(i)}px)`, transition: dragging ? 'none' : undefined, top: i * ROW,
               }} {...rowSwipe(i)}>
-                <button class="qplay" onClick={() => { if (!justSwiped()) player.jump(cur + 1 + i); }} aria-label={`Play ${t.title}`}>
+                <button class="qplay" onPointerDown={(e) => (tapY.current = e.clientY)} onClick={(e) => { if (!justSwiped() && Math.abs(e.clientY - tapY.current) < 12) player.jump(cur + 1 + i); }} aria-label={`Play ${t.title}`}>
                   <Cover src={t.cover} size={44} />
                   <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>
                 </button>

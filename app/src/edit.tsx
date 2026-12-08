@@ -1,11 +1,11 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cover } from './components';
-import { account, player, replaceTracks, showToast, view } from './store';
+import { account, artistImages, artistImg, player, replaceTracks, showToast, view } from './store';
 import type { Lyrics, Track } from './types';
 
 /** Edit tags + cover of one song or a whole album. Changes live in Juice's database; the audio files are left untouched. */
-export const editing = signal<{ kind: 'track' | 'album'; tracks: Track[] } | null>(null);
+export const editing = signal<{ kind: 'track' | 'album' | 'artist'; tracks: Track[]; key?: string; name?: string } | null>(null);
 export const lyricsEditing = signal<Track | null>(null);
 
 const list = (s: string) => s.split(/[,;]|\s&\s/).map((x) => x.trim()).filter(Boolean);
@@ -30,6 +30,7 @@ export function EditSheet() {
     if (!e) return;
     const t = e.tracks[0];
     setCover(null);
+    if (e.kind === 'artist') return;
     setV(e.kind === 'track'
       ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', ') }
       : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '' });
@@ -44,6 +45,10 @@ export function EditSheet() {
     setBusy(true);
     try {
       const b = account();
+      if (e.kind === 'artist') {
+        if (cover) { const rev = await b.setArtistImage(e.key!, cover.blob); artistImages.value = { ...artistImages.value, [e.key!]: rev }; }
+        showToast('Saved'); close(); return;
+      }
       const ids = e.tracks.map((t) => t.id);
       if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album');
       const fields: Record<string, unknown> = e.kind === 'track'
@@ -57,15 +62,18 @@ export function EditSheet() {
     } catch (err) { showToast((err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message); }
     finally { setBusy(false); }
   };
-  const valid = e.kind === 'track' ? !!v.title?.trim() && !!v.artist?.trim() : !!v.album?.trim() && !!v.artist?.trim();
+  const valid = e.kind === 'artist' ? !!cover : e.kind === 'track' ? !!v.title?.trim() && !!v.artist?.trim() : !!v.album?.trim() && !!v.artist?.trim();
   return (
     <div class="dlg-scrim" onClick={close}>
       <form class="dlg tall" role="dialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()} onSubmit={(ev) => { ev.preventDefault(); if (valid && !busy) save(); }}>
-        <h3>{e.kind === 'album' ? 'Edit album' : 'Edit song'}</h3>
+        <h3>{e.kind === 'album' ? 'Edit album' : e.kind === 'artist' ? `Picture for ${e.name}` : 'Edit song'}</h3>
         <div class="editcover">
-          {cover ? <img src={cover.url} alt="" /> : <Cover src={e.tracks.find((t) => t.cover)?.cover} size={88} />}
+          {cover ? <img src={cover.url} alt="" /> : <Cover src={e.kind === 'artist' ? artistImg(e.key!) ?? e.tracks.find((t) => t.cover)?.cover : e.tracks.find((t) => t.cover)?.cover} size={88} round={e.kind === 'artist'} />}
           <div>
-            <button type="button" class="pill ghost" onClick={() => file.current?.click()}>Change cover</button>
+            <button type="button" class="pill ghost" onClick={() => file.current?.click()}>{e.kind === 'artist' ? 'Choose picture' : 'Change cover'}</button>
+            {e.kind === 'artist' && e.key! in artistImages.value && <button type="button" class="link danger small" onClick={async () => {
+              try { await account().removeArtistImage(e.key!); const m = { ...artistImages.value }; delete m[e.key!]; artistImages.value = m; showToast('Picture removed'); close(); } catch (err) { showToast((err as Error).message); }
+            }}>Remove my picture</button>}
             {e.kind === 'album' && <span class="muted small">Applies to every song on the album.</span>}
           </div>
           <input ref={file} type="file" accept="image/*" hidden onChange={async (ev) => {
@@ -75,7 +83,7 @@ export function EditSheet() {
           }} />
         </div>
         <div class="dlg-fields">
-          {e.kind === 'track' ? <>
+          {e.kind === 'artist' ? <p class="muted small">Pick any photo – it is shown on the artist’s page and in the Artists list.</p> : e.kind === 'track' ? <>
             {field('title', 'Title')}
             {field('artist', 'Artist')}
             {field('feat', 'Featured artists', { placeholder: 'comma separated' })}

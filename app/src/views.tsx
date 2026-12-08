@@ -2,7 +2,7 @@ import { Cover, LibTabs, PageHead, TrackList } from './components';
 import * as I from './icons';
 import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
-  session, startSession, tracks, trackById, view, logout, account,
+  session, startSession, tracks, trackById, view, logout, account, artistImg,
 } from './store';
 import { DEFAULT_SERVER, login, register, type Device } from './api';
 import { computed, signal } from '@preact/signals';
@@ -95,7 +95,7 @@ export function Artists() {
         <div class="grid">
           {list.map((a) => (
             <button class="card" onClick={() => (view.value = { name: 'collection', kind: 'artist', key: a.key })}>
-              <Cover src={a.tracks.find((t) => t.cover)?.cover} round />
+              <Cover src={artistImg(a.key) ?? a.tracks.find((t) => t.cover)?.cover} round />
               <div class="title">{a.name}</div>
               <div class="muted small">{a.tracks.length} songs</div>
             </button>
@@ -155,13 +155,15 @@ export function Collection() {
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
           {covers.length >= 4 && v.kind === 'playlist'
             ? <div class="mosaic">{covers.slice(0, 4).map((c) => <img src={c} alt="" decoding="async" />)}</div>
-            : <Cover src={covers[0]} round={v.kind === 'artist'} />}
+            : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
         </div>
         <div class="herotext">
           <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
           <h1>{title}</h1>
           <span class="muted small">{meta.join(' · ')}</span>
-          <div class="row"><PlayAll list={list} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{v.kind === 'album' && list.length > 0 && (
+          <div class="row"><PlayAll list={list} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{v.kind === 'artist' && list.length > 0 && (
+            <button class="iconbtn" aria-label="Change artist picture" title="Change artist picture" onClick={() => (editing.value = { kind: 'artist', tracks: list, key: v.key, name: title })}><I.Pencil size={20} /></button>
+          )}{v.kind === 'album' && list.length > 0 && (
             <button class="iconbtn" aria-label="Edit album and cover" title="Edit album and cover" onClick={() => (editing.value = { kind: 'album', tracks: list })}><I.Pencil size={20} /></button>
           )}</div>
         </div>
