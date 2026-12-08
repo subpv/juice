@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEX
 `);
 
 try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
+for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
 
 type Row = Record<string, any>;
 const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as Row[];
@@ -190,15 +191,22 @@ const readJson = async (req: Req) => {
 
 function checkLogin(username: string, password: string) {
   const name = username.trim().toLowerCase();
-  const env = USERS.get(name);
-  if (env) return crypto.timingSafeEqual(env, crypto.createHash('sha256').update(password).digest());
   const u = get('SELECT salt,hash FROM users WHERE name=?', name);
+  const env = USERS.get(name);
+  if (env && !u) return crypto.timingSafeEqual(env, crypto.createHash('sha256').update(password).digest());
   if (!u) { crypto.scryptSync(password, 'x'.repeat(32), 32); return false; } // keep timing similar
   return crypto.timingSafeEqual(Buffer.from(u.hash, 'hex'), crypto.scryptSync(password, u.salt, 32));
 }
-function newSession(name: string) {
+const sid = (token: string) => crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
+function deviceName(ua: string) {
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows' : /Linux|X11/i.test(ua) ? 'Linux' : /Mac/i.test(ua) ? 'Mac' : 'Device';
+  const app = /; wv\)|Juice\//i.test(ua) ? 'Juice app' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  return `${app} on ${os}`;
+}
+function newSession(name: string, req?: Req) {
   const token = crypto.randomBytes(32).toString('hex');
-  run('INSERT INTO sessions(token,user,created) VALUES(?,?,?)', token, name, Date.now());
+  run('INSERT INTO sessions(token,user,created,device,ip,seen) VALUES(?,?,?,?,?,?)', token, name, Date.now(),
+    req ? deviceName(String(req.headers['user-agent'] ?? '')) : null, req ? clientIp(req) : null, Date.now());
   return token;
 }
 
@@ -206,8 +214,9 @@ function authUser(req: Req, url: URL): string | null {
   const h = req.headers.authorization;
   const token = h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token');
   if (!token) return null;
-  const s = get('SELECT user,created FROM sessions WHERE token=?', token);
+  const s = get('SELECT user,created,seen FROM sessions WHERE token=?', token);
   if (!s || Date.now() - s.created > TOKEN_TTL) return null;
+  if (!s.seen || Date.now() - s.seen > 60e3) run('UPDATE sessions SET seen=?,ip=? WHERE token=?', Date.now(), clientIp(req), token);
   return s.user;
 }
 
@@ -435,6 +444,7 @@ async function chunked(req: Req, res: Res, url: URL, user: string, m: string): P
 async function api(req: Req, res: Res, url: URL) {
   const p = url.pathname;
   const m = req.method ?? 'GET';
+  let mm0: RegExpMatchArray | null;
 
   if (p === '/api/health') return json(res, 200, { ok: true });
 
@@ -449,7 +459,7 @@ async function api(req: Req, res: Res, url: URL) {
     }
     fails.delete(ip);
     const name = String(username).trim().toLowerCase();
-    return json(res, 200, { token: newSession(name), user: { name } });
+    return json(res, 200, { token: newSession(name, req), user: { name } });
   }
 
   if (p === '/api/auth/register' && m === 'POST') {
@@ -464,7 +474,7 @@ async function api(req: Req, res: Res, url: URL) {
       fails.set('reg:' + ip, { n: (f && Date.now() - f.t < 10 * 60e3 ? f.n : 0) + 1, t: Date.now() });
       return json(res, 403, { error: 'invalid invite code' });
     }
-    const total = USERS.size + (get('SELECT COUNT(*) n FROM users')!.n as number);
+    const total = new Set([...USERS.keys(), ...all('SELECT name FROM users').map((r) => r.name as string)]).size;
     if (total >= MAX_USERS) return json(res, 403, { error: 'this server is full – no more accounts allowed' });
     const name = String(username).trim().toLowerCase();
     if (!/^[a-z0-9_.-]{3,24}$/.test(name)) return json(res, 400, { error: 'username: 3-24 letters, digits, . _ -' });
@@ -472,7 +482,7 @@ async function api(req: Req, res: Res, url: URL) {
     if (USERS.has(name) || get('SELECT name FROM users WHERE name=?', name)) return json(res, 409, { error: 'username taken' });
     const salt = crypto.randomBytes(16).toString('hex');
     run('INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?)', name, salt, crypto.scryptSync(String(password), salt, 32).toString('hex'), Date.now());
-    return json(res, 201, { token: newSession(name), user: { name } });
+    return json(res, 201, { token: newSession(name, req), user: { name } });
   }
 
   const user = authUser(req, url);
@@ -481,6 +491,38 @@ async function api(req: Req, res: Res, url: URL) {
   if (p === '/api/auth/logout' && m === 'POST') {
     const h = req.headers.authorization;
     run('DELETE FROM sessions WHERE token=?', h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') ?? '');
+    return json(res, 200, { ok: true });
+  }
+
+  const myToken = () => { const h = req.headers.authorization; return h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') ?? ''; };
+  if (p === '/api/auth/password' && m === 'POST') {
+    const { current = '', next = '' } = await readJson(req);
+    const ip = clientIp(req), f = fails.get('pw:' + user);
+    if (f && f.n >= 10 && Date.now() - f.t < 10 * 60e3) return json(res, 429, { error: 'too many attempts, try later' });
+    if (!checkLogin(user, String(current))) {
+      fails.set('pw:' + user, { n: (f && Date.now() - f.t < 10 * 60e3 ? f.n : 0) + 1, t: Date.now() });
+      return json(res, 403, { error: 'current password is wrong' });
+    }
+    if (String(next).length < 8) return json(res, 400, { error: 'new password must be at least 8 characters' });
+    fails.delete('pw:' + user); void ip;
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(String(next), salt, 32).toString('hex');
+    run('INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash', user, salt, hash, Date.now());
+    run('DELETE FROM sessions WHERE user=? AND token<>?', user, myToken()); // everyone else must sign in again
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/auth/sessions' && m === 'GET') {
+    const mine = sid(myToken());
+    return json(res, 200, all('SELECT token,device,ip,created,seen FROM sessions WHERE user=? ORDER BY seen DESC', user)
+      .map((r) => ({ id: sid(r.token), device: r.device ?? 'Unknown device', ip: r.ip ?? '', created: r.created, seen: r.seen ?? r.created, current: sid(r.token) === mine })));
+  }
+  if (p === '/api/auth/sessions' && m === 'DELETE') { // sign out everywhere else
+    run('DELETE FROM sessions WHERE user=? AND token<>?', user, myToken());
+    return json(res, 200, { ok: true });
+  }
+  mm0 = p.match(/^\/api\/auth\/sessions\/([0-9a-f]{16})$/);
+  if (mm0 && m === 'DELETE') {
+    for (const r of all('SELECT token FROM sessions WHERE user=?', user)) if (sid(r.token) === mm0[1]) run('DELETE FROM sessions WHERE token=?', r.token);
     return json(res, 200, { ok: true });
   }
 

@@ -2,18 +2,18 @@ import { Cover, LibTabs, PageHead, TrackList } from './components';
 import * as I from './icons';
 import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
-  session, startSession, tracks, trackById, view, logout,
+  session, startSession, tracks, trackById, view, logout, account,
 } from './store';
-import { DEFAULT_SERVER, login, register } from './api';
+import { DEFAULT_SERVER, login, register, type Device } from './api';
 import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
 import { checkForUpdate } from './update';
-import { askConfirm, askText } from './dialog';
+import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Track } from './types';
 
 const PlayAll = ({ list }: { list: Track[] }) => (
@@ -191,6 +191,47 @@ export function SearchView() {
 }
 
 const upd = signal('');
+const devices = signal<Device[] | null>(null);
+const loadDevices = () => account().listDevices().then((d) => (devices.value = d)).catch(() => (devices.value = []));
+const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? 'now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+
+async function changePassword() {
+  const form = await askForm({
+    title: 'Change password', ok: 'Change',
+    fields: [
+      { key: 'current', label: 'Current password', type: 'password', required: true },
+      { key: 'next', label: 'New password (8+ characters)', type: 'password', required: true },
+      { key: 'again', label: 'New password again', type: 'password', required: true },
+    ],
+    validate: (v) => (v.next.length < 8 ? 'At least 8 characters' : v.next !== v.again ? 'The two new passwords differ' : null),
+  });
+  if (!form) return;
+  try { await account().changePassword(form.current, form.next); showToast('Password changed'); loadDevices(); }
+  catch (e) { showToast((e as Error).message); }
+}
+function Devices() {
+  useEffect(() => { loadDevices(); }, []);
+  const list = devices.value;
+  return (
+    <div class="panel">
+      <b>Signed-in devices</b>
+      {!list && <span class="muted small">Loading…</span>}
+      {list?.map((d) => (
+        <div class="devrow" key={d.id}>
+          <div><b>{d.device}{d.current && <span class="chip-this"> · this device</span>}</b>
+            <span class="muted small">{d.current ? 'Active now' : `Last used ${ago(d.seen)}`}{d.ip ? ` · ${d.ip}` : ''}</span></div>
+          {!d.current && <button class="link danger" onClick={async () => { await account().signOutDevice(d.id).catch(() => {}); loadDevices(); }}>Sign out</button>}
+        </div>
+      ))}
+      <div class="row">
+        <button class="pill ghost" onClick={changePassword}>Change password</button>
+        {(list?.length ?? 0) > 1 && <button class="pill ghost danger" onClick={async () => {
+          if (await askConfirm({ title: 'Sign out everywhere else?', message: 'Every other phone and computer will have to sign in again.', ok: 'Sign out', danger: true })) { await account().signOutOthers().catch(() => {}); loadDevices(); showToast('Signed out everywhere else'); }
+        }}>Sign out everywhere else</button>}
+      </div>
+    </div>
+  );
+}
 export function Settings() {
   const s = session.value!;
   return (
@@ -214,6 +255,7 @@ export function Settings() {
           <button class="pill danger" onClick={logout}>Sign out</button>
         </div>
       </div>
+      <Devices />
       <div class="panel">
         <b>Help make Juice better</b>
         <span class="muted small">Found a bug or have an idea? It goes straight to the developer.</span>

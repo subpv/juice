@@ -37,6 +37,8 @@ export function saveSession(s: Session | null) {
 const CHUNK_FROM = 40 * 1024 * 1024; // above this size: chunked
 const CHUNK = 8 * 1024 * 1024;
 
+export interface Device { id: string; device: string; ip: string; created: number; seen: number; current: boolean }
+
 export class AuthError extends Error {}
 
 const clean = (u: string) => u.trim().replace(/\/+$/, '');
@@ -89,6 +91,23 @@ export class HttpBackend implements Backend {
     if (!res.ok) throw new Error(`${path} → ${res.status}`);
     return res;
   }
+
+  /** Like req(), but surfaces the server's own error text (wrong password, too short…). */
+  private async acct(path: string, method: string, body?: unknown) {
+    const res = await fetch(this.s.serverUrl + path, {
+      method,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${this.s.token}` },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error ?? `Server answered ${res.status}`);
+    return d;
+  }
+  changePassword(current: string, next: string) { return this.acct('/api/auth/password', 'POST', { current, next }); }
+  listDevices(): Promise<Device[]> { return this.acct('/api/auth/sessions', 'GET'); }
+  signOutDevice(id: string) { return this.acct(`/api/auth/sessions/${id}`, 'DELETE'); }
+  signOutOthers() { return this.acct('/api/auth/sessions', 'DELETE'); }
 
   // <audio>/<img> cannot send headers, so media URLs carry the token in the query string.
   private media(path: string) {

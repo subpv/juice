@@ -389,3 +389,12 @@ img{-webkit-user-drag:none;user-drag:none}
   .libseg+.pagehead{margin-bottom:10px;min-height:0}.libseg+.pagehead h1{display:none}.libseg+.pagehead .grow{display:block}
 }
 @media (max-width:800px){.libseg+.pagehead .grow{display:none}.libseg+.pagehead{flex-wrap:nowrap}.libseg+.pagehead .pill{flex:1;justify-content:center}}
+
+/* forms in dialogs, device list */
+.dlg-fields{display:flex;flex-direction:column;gap:12px;margin:6px 0 4px}
+.dlg-fields label{display:flex;flex-direction:column;gap:5px;font-size:.78rem;color:var(--muted,#9a9aa6)}
+.dlg-fields input,.dlg-fields textarea{font:inherit;font-size:1rem;color:var(--text,#fff);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;width:100%;box-sizing:border-box;resize:vertical}
+.dlg-fields input:focus,.dlg-fields textarea:focus{outline:none;border-color:var(--accent,#1ed760)}
+.devrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+.devrow>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.devrow .chip-this{color:var(--accent,#1ed760);font-weight:600}

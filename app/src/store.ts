@@ -17,6 +17,8 @@ export const query = signal('');
 export const toast = signal('');
 
 let backend: Backend | null = null;
+/** Account calls (password, devices). Only the HTTP backend has them. */
+export const account = () => { if (!(backend instanceof HttpBackend)) throw new Error('Not signed in'); return backend; };
 
 export const trackById = computed(() => new Map(tracks.value.map((t) => [t.id, t])));
 export const liked = computed(() => new Set(playlists.value.find((p) => p.id === 'liked')?.trackIds ?? []));
