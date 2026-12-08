@@ -29,7 +29,7 @@ npm run tauri build   # Windows: .exe/.msi · Fedora: .rpm/.AppImage
 
 ## Android (Capacitor)
 
-Needs Android SDK + JDK 21. The `app/android` project is committed; a ready debug APK is in `releases/juice-debug.apk`.
+Needs Android SDK + JDK 21. The `app/android` project is committed; the latest signed APK is in `releases/` (and at `/app/juice.apk` on your server).
 
 ```bash
 npm run build
