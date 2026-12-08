@@ -129,6 +129,7 @@ export const Seek = () => (
 
 export const nowOpen = signal(false);
 const nowClosing = signal(false);
+export const sleepMenu = signal(false);
 export const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
 /** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
@@ -260,12 +261,28 @@ export function PlayerBar() {
           </div>
           <Seek />
           <Controls big />
-          <button class="upnext" onClick={() => (queueOpen.value = true)}>
+          <div class="npactions">
+            <button class="upnext" onClick={() => (queueOpen.value = true)}>
             <I.Queue size={20} />
             <span>Up next</span>
             <b>{Math.max(0, player.queue.value.length - player.index.value - 1)}</b>
             <i aria-hidden="true">⌃</i>
           </button>
+            <button class={'sleepbtn' + (player.sleepAt.value ? ' on' : '')} aria-label="Sleep timer" onClick={() => (sleepMenu.value = true)}>
+              <I.Moon size={22} />{player.sleepAt.value && <small>{player.sleepAt.value === 'song' ? '1' : Math.max(1, Math.ceil((Number(player.sleepAt.value) - Date.now()) / 60000))}</small>}
+            </button>
+          </div>
+        </div>
+      )}
+      {sleepMenu.value && (
+        <div class="scrim" style={{ zIndex: 40 }} onClick={() => (sleepMenu.value = false)}>
+          <div class="sheet" onClick={(e) => e.stopPropagation()}>
+            <h3>Sleep timer</h3>
+            {([[15, '15 minutes'], [30, '30 minutes'], [45, '45 minutes'], [60, '1 hour'], ['song', 'End of this song']] as const).map(([v, label]) => (
+              <button class="row-btn" onClick={() => { player.setSleep(v as number | 'song'); sleepMenu.value = false; showToast(v === 'song' ? 'Music stops after this song' : `Music stops in ${label}`); }}>{label}</button>
+            ))}
+            {player.sleepAt.value && <button class="row-btn accent" onClick={() => { player.setSleep(null); sleepMenu.value = false; }}>Turn off timer</button>}
+          </div>
         </div>
       )}
     </>

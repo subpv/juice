@@ -12,19 +12,21 @@ export const isNewer = (a: string, b: string) => {
   return false;
 };
 
-/** Android only: ask the server whether a newer APK is available. */
-export async function checkForUpdate() {
+/** Android only: ask the server whether a newer APK is available. `manual` ignores a earlier "Later". */
+export async function checkForUpdate(manual = false): Promise<'newer' | 'latest' | 'error' | 'unsupported'> {
   const s = session.value;
-  if (!s || s.mode !== 'server' || !isAndroidApp()) return;
+  if (!s || s.mode !== 'server' || !isAndroidApp()) return 'unsupported';
   try {
     const { App } = await import('@capacitor/app');
     const installed = (await App.getInfo()).version;
     const res = await fetch(`${s.serverUrl}/app/latest.json`, { cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) return 'error';
     const latest = await res.json();
-    if (isNewer(latest.version, installed) && localStorage.getItem('juice.skipUpdate') !== latest.version)
+    if (!isNewer(latest.version, installed)) return 'latest';
+    if (manual || localStorage.getItem('juice.skipUpdate') !== latest.version)
       update.value = { version: latest.version, url: `${s.serverUrl}${latest.apk ?? '/app/juice.apk'}`, notes: latest.notes };
-  } catch { /* offline / old server: ignore */ }
+    return 'newer';
+  } catch { return 'error'; /* offline / old server */ }
 }
 
 /** idle → downloading (with %) → installing (Android's own install screen is open). */

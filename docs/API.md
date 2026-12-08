@@ -6,7 +6,7 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/api/auth/login` | body `{username,password}` → `{token,user:{name}}`; `401` if wrong |
-| GET | `/api/tracks` | → `[{id,title,artist,artists[],album,duration,year?,trackNo?,hasCover?,uploadedBy}]` |
+| GET | `/api/tracks` | → `[{id,title,artist,artists[],album,duration,year?,trackNo?,hasCover?,uploadedBy,added}]` |
 | GET | `/api/tracks/:id/stream` | audio with HTTP **Range** support |
 | GET | `/api/tracks/:id/cover` | image |
 | GET | `/api/playlists` | → `[{id,name,trackIds}]` (`liked` = Liked Songs) |

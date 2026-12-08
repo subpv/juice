@@ -297,3 +297,12 @@ img{-webkit-user-drag:none;user-drag:none}
 .herotext .row{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
 @media (max-width:520px){.hero{flex-direction:column;align-items:center;text-align:center}.herotext{justify-items:center}}
 .sorts{margin:0 0 12px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.sorts::-webkit-scrollbar{display:none}.sorts .chip{white-space:nowrap;flex:none}
+
+.showpw{justify-self:end;margin-top:-2px;text-decoration:none;opacity:.85}
+
+.npactions{display:flex;gap:10px;width:100%;max-width:360px;margin-top:6px}.npactions .upnext{margin-top:0;flex:1}
+.sleepbtn{position:relative;width:50px;border-radius:16px;display:grid;place-items:center;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);color:var(--text);transition:transform .15s var(--ease),background .2s}
+.sleepbtn:active{transform:scale(.94)}.sleepbtn.on{color:var(--accent);border-color:rgba(247,103,7,.5);background:rgba(247,103,7,.14)}
+.sleepbtn small{position:absolute;top:3px;right:6px;font-size:10px;font-weight:800}
+/* toast: centre with `translate` (the rise animation owns `transform`), never wider than the screen */
+.toast{transform:none;translate:-50% 0;width:max-content;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 8px 24px #0008}

@@ -8,6 +8,7 @@ import { DEFAULT_SERVER, login, register } from './api';
 import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
+import { checkForUpdate } from './update';
 import { feedbackOpen, platform } from './feedback';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
@@ -166,8 +167,10 @@ export function Collection() {
 }
 
 export function SearchView() {
-  const q = query.value.trim().toLowerCase();
-  const hits = q ? tracks.value.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q)) : [];
+  const fold = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = fold(query.value.trim());
+  const words = q.split(/\s+/).filter(Boolean);
+  const hits = q ? tracks.value.filter((t) => { const h = fold(`${t.title} ${t.artist} ${(t.artists ?? []).join(' ')} ${t.album}`); return words.every((w) => h.includes(w)); }) : [];
   return (
     <>
       <PageHead title="Search" />
@@ -178,6 +181,7 @@ export function SearchView() {
   );
 }
 
+const upd = signal('');
 export function Settings() {
   const s = session.value!;
   return (
@@ -186,9 +190,18 @@ export function Settings() {
       <div class="panel">
         <div><span class="muted">Server</span> {s.serverUrl}</div>
         {s.user && <div><span class="muted">User</span> {s.user}</div>}
+        {upd.value && upd.value !== '…' && <div class="ok">{upd.value}</div>}
         <div><span class="muted">Library</span> {tracks.value.length} songs · {liked.value.size} liked</div>
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
+          {platform() === 'android' && (
+            <button class="pill ghost" disabled={upd.value === '…'} onClick={async () => {
+              upd.value = '…';
+              const r = await checkForUpdate(true);
+              upd.value = r === 'latest' ? 'You’re up to date' : r === 'newer' ? 'Update ready — see the top of the screen' : r === 'error' ? 'Could not check' : '';
+              setTimeout(() => (upd.value = ''), 4000);
+            }}>{upd.value === '…' ? 'Checking…' : 'Check for updates'}</button>
+          )}
           <button class="pill danger" onClick={logout}>Sign out</button>
         </div>
       </div>
@@ -202,6 +215,7 @@ export function Settings() {
   );
 }
 
+const showPw = signal(false);
 const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal(''), user = signal(localStorage.getItem('juice.user') ?? ''), invite = signal(''), signup = signal(false);
 export function Login() {
   const submit = async (e: Event) => {
@@ -219,7 +233,8 @@ export function Login() {
       <form onSubmit={submit}>
         <label>Server<input type="url" required value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
         <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
-        <label>Password<input type="password" required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} /></label>
+        <label>Password<input type={showPw.value ? 'text' : 'password'} required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} />
+          <button type="button" class="link small showpw" onClick={() => (showPw.value = !showPw.value)}>{showPw.value ? 'Hide password' : 'Show password'}</button></label>
         {signup.value && <label>Invite code<input required autocomplete="off" autocapitalize="none" value={invite.value} onInput={(e) => (invite.value = (e.target as HTMLInputElement).value)} /></label>}
         {loginErr.value && <p class="err">{loginErr.value}</p>}
         <button class="pill big" disabled={busy.value}>{busy.value ? 'Please wait…' : signup.value ? 'Create account' : 'Sign in'}</button>
