@@ -21262,7 +21262,7 @@ Issue: ${r.issue}
   mm = p.match(/^\/api\/playlists\/([^/]+)$/);
   if (mm && m === "PUT") {
     const b = await readJson(req);
-    const tr = b.transition && ["fade", "filter", "echo"].includes(b.transition.style) ? JSON.stringify({ style: b.transition.style, secs: Math.max(1, Math.min(15, Number(b.transition.secs) || 6)) }) : null;
+    const tr = b.transition && b.transition.style === "fade" ? JSON.stringify({ style: b.transition.style, secs: Math.max(1, Math.min(15, Number(b.transition.secs) || 6)) }) : null;
     run(
       "INSERT INTO playlists(user,id,name,trackIds,transition) VALUES(?,?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds,transition=excluded.transition",
       user,

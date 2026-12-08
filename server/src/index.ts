@@ -341,7 +341,6 @@ async function createIssue(id: number, user: string, kind: string, text: string,
 // ---- upload -----------------------------------------------------------------
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120) || '_';
 
-/** Same file (identical bytes) or same song (same artist + title + length) already in the library? */
 async function findDuplicate(tmp: string, digest: string, x: { title: string; artist: string; duration: number }) {
   const byHash = get('SELECT title,artist FROM tracks WHERE sha=?', digest);
   if (byHash) return byHash;
@@ -358,7 +357,6 @@ async function findDuplicate(tmp: string, digest: string, x: { title: string; ar
     artistKey(r.artist) === key && artistKey(r.title) === tk && Math.abs((r.duration ?? 0) - x.duration) <= 3);
 }
 
-/** Shared by single-request and chunked uploads: read tags, reject duplicates, file it away, index it. */
 async function finalize(res: Res, user: string, tmp: string, ext: string, filename: string, fields: Record<string, string>, digest: string) {
     const list = (k: string) => { try { const v = JSON.parse(fields[k] ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
     const num = (k: string) => (fields[k] && Number.isFinite(Number(fields[k])) ? Number(fields[k]) : undefined);
@@ -611,7 +609,7 @@ async function api(req: Req, res: Res, url: URL) {
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = crypto.scryptSync(String(next), salt, 32).toString('hex');
     run('INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash', user, salt, hash, Date.now());
-    run('DELETE FROM sessions WHERE user=? AND token<>?', user, myToken()); // everyone else must sign in again
+    run('DELETE FROM sessions WHERE user=? AND token<>?', user, myToken());
     return json(res, 200, { ok: true });
   }
   if (p === '/api/auth/sessions' && m === 'GET') {
@@ -619,7 +617,7 @@ async function api(req: Req, res: Res, url: URL) {
     return json(res, 200, all('SELECT token,device,ip,created,seen FROM sessions WHERE user=? ORDER BY seen DESC', user)
       .map((r) => ({ id: sid(r.token), device: r.device ?? 'Unknown device', ip: r.ip ?? '', created: r.created, seen: r.seen ?? r.created, current: sid(r.token) === mine })));
   }
-  if (p === '/api/auth/sessions' && m === 'DELETE') { // sign out everywhere else
+  if (p === '/api/auth/sessions' && m === 'DELETE') {
     run('DELETE FROM sessions WHERE user=? AND token<>?', user, myToken());
     return json(res, 200, { ok: true });
   }
@@ -670,14 +668,12 @@ async function api(req: Req, res: Res, url: URL) {
     }
     return json(res, 201, { ok: true, id, issue });
   }
-  // Markdown export of all feedback (newest first) – handy to paste to Claude if GitHub issues are not set up.
   if (p === '/api/feedback.md' && m === 'GET') {
     const md = all('SELECT * FROM feedback ORDER BY id DESC').map((r) =>
       `## #${r.id} [${r.kind}] from ${r.user} – ${new Date(r.created).toISOString()}\n${Object.entries(JSON.parse(r.meta ?? '{}')).map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n\n${r.text}\n${r.issue ? `\nIssue: ${r.issue}\n` : ''}`).join('\n---\n\n');
     res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
     return res.end(md || 'No feedback yet.\n');
   }
-  // Artist pictures (the artist page otherwise borrows an album cover)
   if (p === '/api/artist-images' && m === 'GET') return json(res, 200, Object.fromEntries(all('SELECT key,rev FROM artist_images').map((r) => [r.key, r.rev])));
   if (p === '/api/artists/image') {
     const key = (url.searchParams.get('key') ?? '').slice(0, 200);
@@ -707,7 +703,7 @@ async function api(req: Req, res: Res, url: URL) {
       return json(res, 200, { ok: true });
     }
   }
-  if (p === '/api/tracks' && m === 'PATCH') { // same change for many songs at once (album edit)
+  if (p === '/api/tracks' && m === 'PATCH') {
     const b = await readJson(req);
     const ids: string[] = Array.isArray(b.ids) ? b.ids.map(String) : [];
     const { ids: _i, ...fields } = b;
@@ -781,7 +777,7 @@ async function api(req: Req, res: Res, url: URL) {
   mm = p.match(/^\/api\/playlists\/([^/]+)$/);
   if (mm && m === 'PUT') {
     const b = await readJson(req);
-    const tr = b.transition && ['fade', 'filter', 'echo'].includes(b.transition.style)
+    const tr = b.transition && b.transition.style === 'fade'
       ? JSON.stringify({ style: b.transition.style, secs: Math.max(1, Math.min(15, Number(b.transition.secs) || 6)) }) : null;
     run('INSERT INTO playlists(user,id,name,trackIds,transition) VALUES(?,?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds,transition=excluded.transition',
       user, decodeURIComponent(mm[1]), String(b.name ?? 'Playlist'), JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : []), tr);

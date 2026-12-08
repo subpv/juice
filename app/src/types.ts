@@ -1,26 +1,25 @@
 export interface Track {
   id: string;
   title: string;
-  artist: string; // primary credited artist (display)
-  artists?: string[]; // all credited artists (incl. features)
+  artist: string;
+  artists?: string[];
   producers?: string[];
   uploadedBy?: string;
   added?: number; // ms timestamp the file arrived
   album: string;
   duration: number; // seconds
   year?: number;
-  date?: string; // full release date as tagged (YYYY or YYYY-MM-DD)
+  date?: string;
   genre?: string;
   trackNo?: number;
   discNo?: number;
-  cover?: string; // absolute URL or data URL
-  url: string; // absolute streaming URL
-  lufs?: number; // measured loudness, used for volume normalisation
-  rev?: number; // set once tags/cover were edited
+  cover?: string;
+  url: string;
+  lufs?: number;
+  rev?: number;
 }
 
-export type TransitionStyle = 'fade' | 'filter' | 'echo';
-/** DJ-style change from one song to the next inside a playlist. No transition = the app-wide crossfade setting. */
+export type TransitionStyle = 'fade';
 export interface Transition { style: TransitionStyle; secs: number }
 
 export interface Playlist {

@@ -1,4 +1,3 @@
-// Android Auto bridge: pushes the library + now-playing to the native browser service and runs car commands.
 import { effect } from '@preact/signals';
 import { home, liked, player, playlists, trackById, tracks } from './store';
 import type { Track } from './types';
@@ -23,7 +22,6 @@ function library() {
   };
 }
 
-/** The songs behind a car folder, so playing one song queues the rest of that folder. */
 function folderTracks(fid: string): Track[] {
   const byId = trackById.value;
   if (fid === 'home') return (home.value?.recent ?? []).map((i) => byId.get(i)).filter(Boolean) as Track[];

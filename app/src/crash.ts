@@ -2,13 +2,12 @@ import { session, view, player } from './store';
 import { platform } from './feedback';
 declare const __APP_VERSION__: string;
 
-/** Automatic crash reports: uncaught errors go to the server as a "crash" feedback (→ GitHub issue). Deduped + capped on both ends. */
 const NOISE = /ResizeObserver|Failed to fetch|NetworkError|Load failed|AbortError|NotAllowedError|The play\(\) request|Session expired|network|Script error/i;
 const MAX_PER_RUN = 3;
 let sent = 0;
 const done = new Set<string>(JSON.parse(localStorage.getItem('juice.crashSigs') ?? '[]'));
 
-export function report(err: unknown, where: string) {
+function report(err: unknown, where: string) {
   try {
     const s = session.value;
     if (!s || sent >= MAX_PER_RUN) return;

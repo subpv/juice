@@ -1,8 +1,8 @@
 // Pure tag clean-up shared by the app and (later) the server. No DOM / no imports from the UI.
 import { artistKey } from './util';
 
-export interface RawTags { title?: string; artist?: string; artists?: string[]; album?: string; filename: string }
-export interface CleanTags { title: string; artist: string; artists: string[]; producers: string[]; album: string }
+interface RawTags { title?: string; artist?: string; artists?: string[]; album?: string; filename: string }
+interface CleanTags { title: string; artist: string; artists: string[]; producers: string[]; album: string }
 
 const PROD = /[(\[]\s*(?:prod(?:uced)?\.?(?:\s*by)?)\s*:?\s*([^)\]]+)[)\]]/i;
 const PROD_TAIL = /\s+prod(?:uced)?\.?(?:\s*by)?\s+(.+)$/i; // "Song Prod. A x B" without brackets

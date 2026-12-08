@@ -18,10 +18,8 @@ export const query = signal('');
 export const toast = signal('');
 
 let backend: Backend | null = null;
-/** Account calls (password, devices). Only the HTTP backend has them. */
 export const account = () => { if (!(backend instanceof HttpBackend)) throw new Error('Not signed in'); return backend; };
 
-/** Artist pictures set by you (artist key → revision). Artists without one borrow an album cover. */
 export const artistImages = signal<Record<string, number>>({});
 export const artistImg = (key: string) => (key in artistImages.value && session.value ? account().artistImageUrl(key, artistImages.value[key]) : undefined);
 export const trackById = computed(() => new Map(tracks.value.map((t) => [t.id, t])));
@@ -75,8 +73,7 @@ export async function refresh() {
   }
 }
 
-/** With no connection, covers of downloaded songs come from the device. */
-export async function offlineCovers() {
+async function offlineCovers() {
   if (online.value) return;
   const m = await localCovers(tracks.value.map((t) => t.id));
   if (m.size) tracks.value = tracks.value.map((t) => (m.has(t.id) ? { ...t, cover: m.get(t.id) } : t));
@@ -84,9 +81,9 @@ export async function offlineCovers() {
 addEventListener('offline', () => offlineCovers());
 addEventListener('online', () => refresh());
 
-export interface HomeData { recent: string[]; top: string[]; plays: number }
+interface HomeData { recent: string[]; top: string[]; plays: number }
 export const home = signal<HomeData | null>(null);
-export async function loadHome() {
+async function loadHome() {
   const s = session.value;
   if (!s) return;
   try {
@@ -102,7 +99,6 @@ function reportPlay(trackId: string) {
     .catch(() => {});
 }
 
-/** After an edit: swap the new versions into the library and the play queue. */
 export function replaceTracks(updated: Track[]) {
   const m = new Map(updated.map((t) => [t.id, t]));
   tracks.value = tracks.value.map((t) => m.get(t.id) ?? t);
@@ -123,7 +119,6 @@ export function startSession(s: Session) {
   refresh();
 }
 
-// ---- playlists ------------------------------------------------------------
 async function persist(p: Playlist) {
   try {
     await backend?.savePlaylist(p);
@@ -180,7 +175,7 @@ export function toggleLike(trackId: string) {
   });
 }
 
-export const TARGET_LUFS = -16;
+const TARGET_LUFS = -16;
 export async function deleteTrack(id: string) {
   const s = session.value;
   if (!s) return false;
@@ -190,7 +185,6 @@ export async function deleteTrack(id: string) {
 export const crossfadeSecs = signal(Number(localStorage.getItem('juice.crossfade') ?? 0)); // 0 = off
 effect(() => localStorage.setItem('juice.crossfade', String(crossfadeSecs.value)));
 
-// ---- player ---------------------------------------------------------------
 class Player {
   audio = new Audio();
   normalize = signal(localStorage.getItem('juice.normalize') !== '0');
@@ -221,7 +215,6 @@ class Player {
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
-    // remember what was playing so the app comes back where you left off
     effect(() => { this.queue.value; this.index.value; this.persist(); });
     document.addEventListener('visibilitychange', () => document.hidden && this.persist());
   }
@@ -271,9 +264,7 @@ class Player {
     });
   }
 
-  // ---- crossfade (off by default): the next song fades in on a second <audio> while this one fades out ----
   private fading = false;
-  /** The transition to use after the current song: the playlist's own DJ setting, else the app-wide crossfade. */
   private transition(): Transition | null {
     const pl = this.source ? playlists.value.find((p) => p.id === this.source) : null;
     // 'echo' and 'filter' were removed (they could cut the sound); playlists that still have them get a plain smooth blend
@@ -299,7 +290,6 @@ class Player {
     const go = (src: string) => {
       inc.src = src;
       inc.play().then(() => {
-        // hand over: the new element becomes the player, the old one fades away
         const curT = this.current.value;
         this.audio = inc; this.bind(inc); this.duration.value = isFinite(inc.duration) ? inc.duration : 0;
         this.index.value = n; this.position.value = 0; this.listened = 0; this.lastT = 0; this.counted = '';
@@ -327,7 +317,6 @@ class Player {
     if (!q.length || this.index.value < 0) return;
     localStorage.setItem('juice.last', JSON.stringify({ ids: q.map((t) => t.id), i: this.index.value, pos: this.audio.currentTime || 0 }));
   }
-  /** Put the previous queue back (paused) once the library is loaded. */
   restore(byId: Map<string, Track>) {
     if (this.queue.value.length) return;
     try {
@@ -344,7 +333,6 @@ class Player {
     } catch { /* ignore corrupt state */ }
   }
 
-  /** Playlist the queue came from (its DJ transition applies); null for anything else. */
   source: string | null = null;
   playList(list: Track[], start = 0, source: string | null = null) {
     this.source = source;
@@ -371,7 +359,6 @@ class Player {
     const go = () => {
       if (tok !== this.loadTok) return;
       if (isDownloaded(t.id)) {
-        // play the saved copy (works with no connection)
         localUrl(t.id).then((u) => { if (tok === this.loadTok) this.startPlaying(u ?? t.url, t, tok); });
         return;
       }
@@ -466,13 +453,11 @@ class Player {
   cycleRepeat() {
     this.repeat.value = ({ off: 'all', all: 'one', one: 'off' } as const)[this.repeat.value];
   }
-  // ---- queue editing -----------------------------------------------------
   private setQueue(q: Track[], index: number) {
     this.queue.value = q;
     this.index.value = index;
     if (!this.shuffle.value) this.original = q;
   }
-  /** Jump to an item that is already in the queue. */
   jump(i: number) {
     if (i === this.index.value) return this.toggle();
     this.load(i);
@@ -515,8 +500,6 @@ class Player {
     this.position.value = this.duration.value = 0;
   }
 
-  /** Lock-screen / notification controls. On Android this talks to the native plugin, which also starts the
-   *  foreground service that keeps music playing in the background; on desktop it falls back to the browser API. */
   private syncMediaSession() {
     const t = this.current.value;
     if (!t) return;

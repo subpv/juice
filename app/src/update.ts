@@ -1,18 +1,17 @@
 import { signal } from '@preact/signals';
 import { session } from './store';
 
-export interface UpdateInfo { version: string; url: string; notes?: string }
+interface UpdateInfo { version: string; url: string; notes?: string }
 export const update = signal<UpdateInfo | null>(null);
 
 const isAndroidApp = () => (window as any).Capacitor?.getPlatform?.() === 'android';
 const parts = (v: string) => v.replace(/^v/, '').split(/[.-]/).map((n) => parseInt(n) || 0);
-export const isNewer = (a: string, b: string) => {
+const isNewer = (a: string, b: string) => {
   const x = parts(a), y = parts(b);
   for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 };
 
-/** Android only: ask the server whether a newer APK is available. `manual` ignores a earlier "Later". */
 export async function checkForUpdate(manual = false): Promise<'newer' | 'latest' | 'error' | 'unsupported'> {
   const s = session.value;
   if (!s || s.mode !== 'server' || !isAndroidApp()) return 'unsupported';
@@ -29,7 +28,6 @@ export async function checkForUpdate(manual = false): Promise<'newer' | 'latest'
   } catch { return 'error'; /* offline / old server */ }
 }
 
-/** idle → downloading (with %) → installing (Android's own install screen is open). */
 export const updateState = signal<{ phase: 'idle' | 'downloading' | 'installing' | 'error'; percent: number }>({ phase: 'idle', percent: 0 });
 
 export async function installUpdate() {

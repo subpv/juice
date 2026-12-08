@@ -2,7 +2,6 @@ import { signal } from '@preact/signals';
 import { playlists, setPlaylistTransition } from './store';
 import type { TransitionStyle } from './types';
 
-/** Which playlist's DJ transition sheet is open. */
 export const transitionFor = signal<string | null>(null);
 
 const STYLES: { id: '' | TransitionStyle; name: string; hint: string }[] = [

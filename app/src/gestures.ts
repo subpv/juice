@@ -1,14 +1,9 @@
-/** Small touch-gesture helper (pointer events). Handlers only act for touch/pen, never for a desktop mouse. */
-export type Axis = 'x' | 'y' | '';
+type Axis = 'x' | 'y' | '';
 
-export interface GestureOpts {
-  /** CSS selector of elements that should not start a gesture (buttons, sliders …) */
+interface GestureOpts {
   ignore?: string;
-  /** called while dragging, once the direction is clear */
   move?: (el: HTMLElement, axis: Axis, dx: number, dy: number) => void;
-  /** called on release; fast = quick flick */
   end?: (el: HTMLElement, axis: Axis, dx: number, dy: number, fast: boolean) => void;
-  /** long press (touch held still ~0.45 s) */
   hold?: (el: HTMLElement) => void;
 }
 
@@ -57,7 +52,6 @@ export function gesture(o: GestureOpts) {
   };
 }
 
-/** Swipe down on `handle` to dismiss the panel it belongs to (`panelSel` = closest ancestor). */
 export function dismissDown(panelSel: string, onClose: () => void) {
   const panel = (el: HTMLElement) => (el.closest(panelSel) as HTMLElement) ?? el;
   return gesture({
@@ -83,7 +77,6 @@ export function dismissDown(panelSel: string, onClose: () => void) {
 export const swiped = { at: 0 };
 export const justSwiped = () => Date.now() - swiped.at < 350;
 
-/** Tiny haptic tick (Android WebView supports vibrate). */
 export const buzz = (ms = 10) => { try { navigator.vibrate?.(ms); } catch { /* ignore */ } };
 
 

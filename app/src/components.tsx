@@ -20,7 +20,6 @@ export const Cover = ({ src, size, round }: { src?: string; size?: number; round
   </div>
 );
 
-/** A playlist's picture: its own photo if one is set, else the covers of its first four songs (one cover if there are fewer than four different ones). */
 export function playlistCovers(p: { id: string; trackIds: string[] }): string[] {
   const own = artistImg('pl:' + p.id);
   if (own) return [own];
@@ -39,9 +38,7 @@ export const PlaylistCover = ({ p, round }: { p: { id: string; trackIds: string[
     : <Cover src={cv[0]} round={round} />;
 };
 
-// ---- "add to playlist" sheet ---------------------------------------------
 export const sheetTrack = signal<Track | null>(null);
-/** Id of the playlist whose song order is being edited (pen button); null = not editing. */
 export const orderEditing = signal<string | null>(null);
 export function Sheet() {
   const t = sheetTrack.value;
@@ -75,7 +72,6 @@ export function Sheet() {
   );
 }
 
-/** Swipe a song to the right = "Play next". */
 const trackSwipe = (t: Track) => gesture({
   ignore: 'button',
   hold() { buzz(25); sheetTrack.value = t; },
@@ -105,7 +101,6 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   const cur = player.current.value;
   const likedSet = liked.value;
   const dl = downloaded.value, dling = downloading.value, off = !online.value;
-  // drag a handle to reorder (playlists only)
   const [drag, setDrag] = useState<{ from: number; to: number; dy: number; h: number } | null>(null);
   const y0 = useRef(0);
   const shift = (i: number) => {
@@ -159,7 +154,6 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   );
 }
 
-/** Phone-only switcher at the top of the library screens: Songs · Albums · Artists · Playlists */
 export const LibTabs = () => {
   const cur = view.value.name;
   return (
@@ -175,7 +169,7 @@ export const PageHead = ({ title, children }: { title: string; children?: Compon
   <header class="pagehead"><h1>{title}</h1><div class="grow" />{children}</header>
 );
 
-export function Controls({ big }: { big?: boolean }) {
+function Controls({ big }: { big?: boolean }) {
   const p = player;
   const s = big ? 30 : 24;
   return (
@@ -191,7 +185,7 @@ export function Controls({ big }: { big?: boolean }) {
   );
 }
 
-export function Seek() {
+function Seek() {
   // Custom slider: big touch target, the knob follows the finger exactly, the audio jumps once on release.
   const bar = useRef<HTMLDivElement>(null);
   const [scrub, setScrub] = useState<number | null>(null); // 0..1 while dragging
@@ -229,7 +223,6 @@ export const nowOpen = signal(false);
 const nowClosing = signal(false);
 export const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
-/** The big cover grows out of the mini-player cover (shared-element feel). */
 function growFromMini(el: HTMLElement | null) {
   if (!el || el.dataset.flip) return;
   el.dataset.flip = '1';
@@ -246,7 +239,6 @@ function growFromMini(el: HTMLElement | null) {
   );
 }
 
-/** Now-playing gestures: swipe down = close, swipe left = next song, swipe right = previous song. */
 const drag = { x: 0, y: 0, dx: 0, dy: 0, t: 0, on: false, axis: '' };
 const dragStart = (e: PointerEvent) => {
   if ((e.target as HTMLElement).closest('input,button,.scrubber')) return;
@@ -299,8 +291,7 @@ const dragEnd = (e: PointerEvent) => {
   }
 };
 
-/** Average colour of the cover → used to tint the now-playing background. */
-export const tint = signal('247, 103, 7');
+const tint = signal('247, 103, 7');
 const tints = new Map<string, string>();
 effect(() => {
   const src = player.current.value?.cover;
@@ -324,7 +315,6 @@ effect(() => {
   img.src = src;
 });
 
-/** Mini player: swipe up = open the song screen, left/right = next/previous song. */
 const miniSwipe = gesture({
   ignore: 'button',
   move(el, axis, dx) { if (axis === 'x') { el.style.transition = 'none'; el.style.translate = `${dx * 0.5}px 0`; } },

@@ -1,15 +1,11 @@
 import { signal } from '@preact/signals';
 import type { Track } from './types';
 
-/**
- * Offline downloads. Songs (and their covers) are kept in the browser's Cache Storage, so they survive app restarts and need no
- * extra permissions. Playback from a download goes through a blob: URL.
- */
 const CACHE = 'juice-offline-v1';
 const keyOf = (id: string, what: 'a' | 'c') => `${location.origin}/__juice_offline/${what}/${id}`;
 
-export const downloaded = signal<Record<string, number>>(JSON.parse(localStorage.getItem('juice.dl') ?? '{}')); // id → bytes
-export const downloading = signal<Record<string, number>>({}); // id → 0..1
+export const downloaded = signal<Record<string, number>>(JSON.parse(localStorage.getItem('juice.dl') ?? '{}'));
+export const downloading = signal<Record<string, number>>({});
 export const online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
 addEventListener('online', () => (online.value = true));
 addEventListener('offline', () => (online.value = false));
@@ -18,13 +14,12 @@ const saveIndex = () => localStorage.setItem('juice.dl', JSON.stringify(download
 const supported = typeof caches !== 'undefined';
 export const offlineSupported = supported;
 
-const urls = new Map<string, string>(); // id → blob: URL for audio
+const urls = new Map<string, string>();
 const coverUrls = new Map<string, string>();
 
 export const isDownloaded = (id: string) => id in downloaded.value;
 export const totalBytes = () => Object.values(downloaded.value).reduce((a, b) => a + b, 0);
 
-/** blob: URL for a downloaded song (null when it isn't downloaded / cache entry is gone). */
 export async function localUrl(id: string): Promise<string | null> {
   if (!supported || !isDownloaded(id)) return null;
   const have = urls.get(id);
@@ -36,7 +31,6 @@ export async function localUrl(id: string): Promise<string | null> {
   return u;
 }
 
-/** Covers of downloaded songs, as blob: URLs, so the library looks right with no connection. */
 export async function localCovers(ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!supported) return out;
@@ -95,7 +89,7 @@ export async function download(t: Track): Promise<void> {
 export async function downloadMany(list: Track[], onEach?: (done: number, total: number) => void) {
   const todo = list.filter((t) => !isDownloaded(t.id));
   let done = 0, failed = 0;
-  for (let i = 0; i < todo.length; i += 2) { // two at a time
+  for (let i = 0; i < todo.length; i += 2) {
     await Promise.all(todo.slice(i, i + 2).map((t) => download(t).catch(() => { failed++; })));
     done = Math.min(todo.length, i + 2);
     onEach?.(done, todo.length);

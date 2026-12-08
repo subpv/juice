@@ -1,4 +1,3 @@
-// Library tools: duplicate finder.
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import * as I from './icons';
@@ -10,7 +9,6 @@ import type { Track } from './types';
 const norm = (s: string) => s.toLowerCase().replace(/[(\[].*?[)\]]/g, ' ').replace(/\b(feat|ft|official|video|audio|lyrics?|remaster(ed)?)\b.*/g, ' ').replace(/[^a-z0-9]+/g, '');
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-/** Same title + artist (ignoring "(Official Video)" and friends) and nearly the same length. */
 function findDupes(list: Track[]): Track[][] {
   const by = new Map<string, Track[]>();
   for (const t of list) { const k = norm(t.title) + '|' + norm(t.artist); if (k.length > 3) (by.get(k) ?? by.set(k, []).get(k)!).push(t); }

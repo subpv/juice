@@ -60,5 +60,5 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 → title `Drugs And Love`, artist `Juice WRLD`, producers `Max Chris, Stark`.
 
 ## Playlist transitions and artist pictures
-- `GET /api/playlists` items carry `transition` (`null` or `{style:"fade"|"filter"|"echo", secs:1-15}`); `PUT /api/playlists/:id` accepts the same field.
+- `GET /api/playlists` items carry `transition` (`null` or `{style:"fade", secs:1-15}`); `PUT /api/playlists/:id` accepts the same field.
 - `GET /api/artist-images` lists `{key, rev}`; `GET /api/artists/image?key=…` serves one; `PUT` (raw image body) sets it; `DELETE` removes it.

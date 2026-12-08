@@ -1,7 +1,7 @@
 import { cleanTags, splitArtists } from './clean';
 export { splitArtists };
 
-export interface FileTags {
+interface FileTags {
   title: string;
   artist: string;
   artists: string[];
@@ -13,7 +13,7 @@ export interface FileTags {
   trackNo?: number;
   discNo?: number;
   duration: number;
-  cover?: string; // object URL
+  cover?: string;
 }
 
 export async function readTags(file: File): Promise<FileTags> {

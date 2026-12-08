@@ -2,10 +2,9 @@ import { computed } from '@preact/signals';
 import { Cover, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
-import { artistImg, home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
+import { home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
 
-/** Distinct albums in the order their tracks appear. */
 function albumsOf(list: Track[], max: number) {
   const seen = new Map<string, Track[]>();
   for (const t of list) { const a = seen.get(t.album); if (a) a.push(t); else seen.set(t.album, [t]); }

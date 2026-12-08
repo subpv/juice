@@ -1,5 +1,4 @@
 import { useEffect } from 'preact/hooks';
-import { signal } from '@preact/signals';
 import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
@@ -20,7 +19,6 @@ const NAV = [
   ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
-// phone: only 4 tabs; Songs/Albums/Artists/Playlists live together under "Library"
 const LIB = ['songs', 'albums', 'artists', 'playlists'];
 const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
 let lastLib = 'songs';
@@ -29,13 +27,11 @@ const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'search', 'upl
 const tabOf = (v: { name: string; kind?: string }) => ORDER.indexOf(v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name);
 const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name === 'collection' ? v.kind + ':' + v.key : v.name);
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
-// Every screen change works like a pager: the page you leave slides back and fades while the new one slides in.
 view.subscribe((v) => {
   const k = pageKey(v as never), idx = tabOf(v as never), coll = v.name === 'collection';
   const oldKey = lastKey, oldIdx = lastIdx, oldColl = lastColl;
   lastKey = k; lastIdx = idx; lastColl = coll;
   if (!oldKey || k === oldKey) return;
-  // list -> album/artist/playlist slides forward, back slides backward; between tabs it follows their order
   navDir = idx !== oldIdx ? (idx > oldIdx ? 1 : -1) : coll ? 1 : oldColl ? -1 : 0;
   if (coll && !oldColl) navDir = 1;
   if (!coll && oldColl) navDir = -1;
@@ -55,7 +51,6 @@ view.subscribe((v) => {
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
-  // Desktop keyboard: Space play/pause, Ctrl+←/→ previous/next, "/" search
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -68,7 +63,6 @@ export function App() {
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
-  // Android back button: close things in order, go back from an album, otherwise just minimise (music keeps playing)
   useEffect(() => {
     let h: { remove: () => void } | undefined;
     (async () => {
@@ -92,7 +86,6 @@ export function App() {
     })();
     return () => h?.remove();
   }, []);
-  // Pull down at the top of a page to refresh the library
   useEffect(() => {
     let y0 = 0, pulling = false, armed = false;
     const main = () => document.querySelector('.main') as HTMLElement | null;
@@ -117,7 +110,6 @@ export function App() {
     addEventListener('touchend', end); addEventListener('touchcancel', end);
     return () => { removeEventListener('touchstart', start); removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end); };
   }, []);
-  // Remember each page's scroll position so going back lands where you were
   useEffect(() => {
     const saved = (window as any).__scroll ??= new Map<string, number>();
     let key = '';
@@ -129,7 +121,6 @@ export function App() {
     });
     return sub;
   }, []);
-  // Swipe left/right on a Library page = next/previous tab. The page follows your finger, slides away, and the next one slides in.
   useEffect(() => {
     let s: { x: number; y: number; row: boolean; mode: '' | 'x' | 'n' } | null = null;
     const main = () => document.querySelector('.main') as HTMLElement | null;
@@ -166,7 +157,6 @@ export function App() {
     addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
     return () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
   }, []);
-  // Swipe in from the left screen edge = back (album / artist / playlist → list)
   useEffect(() => {
     let s: { x: number; y: number } | null = null;
     const down = (e: PointerEvent) => { s = e.pointerType !== 'mouse' && e.clientX < 28 ? { x: e.clientX, y: e.clientY } : null; };

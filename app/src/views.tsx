@@ -125,7 +125,6 @@ function PlaylistMenu() {
     </div>
   );
 }
-/** Press and hold a playlist card for its menu. */
 const holdMenu = (id: string) => {
   let t = 0, x = 0, y = 0;
   const stop = () => clearTimeout(t);
@@ -381,7 +380,6 @@ export function Login() {
   );
 }
 
-// ---- upload ---------------------------------------------------------------
 interface Item {
   id: number; file: File; title: string; artist: string; artists: string[]; producers: string[]; album: string;
   year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean;
@@ -408,7 +406,6 @@ export function Upload() {
       return { id: ++seq, file, title: g.title, artist: preset || g.artist, artists: [], producers: [], album: '', state: 'ready', progress: 0, reading: true };
     });
     setItems((xs) => [...xs, ...fresh]);
-    // read ID3 / Vorbis / MP4 tags in the background and fill the form
     fresh.forEach(async (it) => {
       const t = await readTags(it.file);
       const artist = preset || t.artist;

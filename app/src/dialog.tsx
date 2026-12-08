@@ -1,14 +1,13 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-/** In-app replacements for the browser's ugly prompt()/confirm() boxes. */
 interface Dlg {
   kind: 'text' | 'confirm' | 'form';
   fields?: FormField[]; validate?: (v: Record<string, string>) => string | null;
   title: string; message?: string; placeholder?: string; value: string; ok: string; danger?: boolean;
   resolve: (v: string | boolean | Record<string, string> | null) => void;
 }
-export interface FormField { key: string; label: string; type?: 'text' | 'password' | 'number' | 'area'; value?: string; placeholder?: string; required?: boolean }
+interface FormField { key: string; label: string; type?: 'text' | 'password' | 'number' | 'area'; value?: string; placeholder?: string; required?: boolean }
 export const dialog = signal<Dlg | null>(null);
 
 const open = (d: Dlg) => { dialog.peek()?.resolve(dialog.peek()!.kind === 'confirm' ? false : null); dialog.value = d; };
@@ -19,7 +18,6 @@ export const askText = (o: { title: string; placeholder?: string; value?: string
 export const askConfirm = (o: { title: string; message?: string; ok?: string; danger?: boolean }) =>
   new Promise<boolean>((resolve) => open({ kind: 'confirm', title: o.title, message: o.message, value: '', ok: o.ok ?? 'OK', danger: o.danger, resolve: resolve as Dlg['resolve'] }));
 
-/** A small multi-field form (edit tags, change password). `validate` returns an error text to keep the form open. */
 export const askForm = (o: { title: string; message?: string; fields: FormField[]; ok?: string; validate?: (v: Record<string, string>) => string | null }) =>
   new Promise<Record<string, string> | null>((resolve) => open({ kind: 'form', title: o.title, message: o.message, fields: o.fields, validate: o.validate, value: '', ok: o.ok ?? 'Save', resolve: resolve as Dlg['resolve'] }));
 

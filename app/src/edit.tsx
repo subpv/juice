@@ -4,13 +4,11 @@ import { Cover } from './components';
 import { account, artistImages, artistImg, player, replaceTracks, showToast, view } from './store';
 import type { Lyrics, Track } from './types';
 
-/** Edit tags + cover of one song or a whole album. Changes live in Juice's database; the audio files are left untouched. */
 export const editing = signal<{ kind: 'track' | 'album' | 'artist'; tracks: Track[]; key?: string; name?: string } | null>(null);
 export const lyricsEditing = signal<Track | null>(null);
 
 const list = (s: string) => s.split(/[,;]|\s&\s/).map((x) => x.trim()).filter(Boolean);
 
-/** Shrink a picked image to ≤1200px JPEG so uploads stay small and any format works. */
 async function prepareCover(file: File): Promise<Blob> {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
@@ -152,16 +150,15 @@ export function LyricsEditor() {
   );
 }
 
-// ---- lyrics display (Now Playing) ---------------------------------------------------------
-export const lyricsCache = new Map<string, Lyrics | null>();
-export const loadLyrics = async (id: string) => {
+const lyricsCache = new Map<string, Lyrics | null>();
+const loadLyrics = async (id: string) => {
   if (lyricsCache.has(id)) return lyricsCache.get(id)!;
   const l = await account().getLyrics(id).catch(() => null);
   lyricsCache.set(id, l);
   return l;
 };
-export interface LrcLine { t: number; text: string }
-export function parseLrc(text: string): LrcLine[] {
+interface LrcLine { t: number; text: string }
+function parseLrc(text: string): LrcLine[] {
   const out: LrcLine[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const stamps = [...raw.matchAll(/\[(\d+):(\d{2})(?:[.:](\d+))?\]/g)];

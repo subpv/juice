@@ -14,9 +14,8 @@ export const byTrackNo = (a: Track, b: Track) => (a.trackNo ?? 0) - (b.trackNo ?
 export const artistKey = (n: string) =>
   n.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
-export const creditedArtists = (t: Track) => (t.artists?.length ? t.artists : [t.artist]).filter(Boolean);
+const creditedArtists = (t: Track) => (t.artists?.length ? t.artists : [t.artist]).filter(Boolean);
 
-/** Artists with all their tracks, merged by canonical key; display name = most common spelling. */
 export function artistIndex(tracks: Track[]) {
   const m = new Map<string, { names: Map<string, number>; tracks: Track[] }>();
   for (const t of tracks)
@@ -31,14 +30,12 @@ export function artistIndex(tracks: Track[]) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** "Juice WRLD - Lucid Dreams.mp3" -> {artist, title} */
 export function parseFilename(name: string) {
   const base = name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' ').trim();
   const m = base.match(/^(.+?)\s+-\s+(.+)$/);
   return m ? { artist: m[1].trim(), title: m[2].trim() } : { artist: '', title: base };
 }
 
-/** "1 hr 23 min" / "42 min" */
 export const fmtLong = (s: number) => {
   const m = Math.round(s / 60);
   return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${Math.max(1, m)} min`;

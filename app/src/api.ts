@@ -34,7 +34,7 @@ export function saveSession(s: Session | null) {
   else localStorage.removeItem(KEY);
 }
 
-const CHUNK_FROM = 40 * 1024 * 1024; // above this size: chunked
+const CHUNK_FROM = 40 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
 
 export interface Device { id: string; device: string; ip: string; created: number; seen: number; current: boolean }
@@ -68,7 +68,6 @@ export async function register(serverUrl: string, username: string, password: st
   return { mode: 'server', serverUrl: base, token: body.token, user: body.user?.name ?? username };
 }
 
-/** Raw track as served by the API (relative paths). */
 interface ApiTrack extends Omit<Track, 'url' | 'cover'> {
   hasCover?: boolean;
 }
@@ -92,7 +91,6 @@ export class HttpBackend implements Backend {
     return res;
   }
 
-  /** Like req(), but surfaces the server's own error text (wrong password, too short…). */
   private async acct(path: string, method: string, body?: unknown) {
     const res = await fetch(this.s.serverUrl + path, {
       method,
@@ -104,7 +102,6 @@ export class HttpBackend implements Backend {
     if (!res.ok) throw new Error(d.error ?? `Server answered ${res.status}`);
     return d;
   }
-  /** Change tags of one or many songs (album edit). Returns the updated songs. */
   async editTracks(ids: string[], fields: Record<string, unknown>): Promise<Track[]> {
     const rows: ApiTrack[] = await this.acct('/api/tracks', 'PATCH', { ids, ...fields });
     return rows.map((t) => this.map(t));
