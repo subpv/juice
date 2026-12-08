@@ -102,6 +102,30 @@ export const nowOpen = signal(false);
 const nowClosing = signal(false);
 const closeNow = () => { nowClosing.value = true; setTimeout(() => { nowOpen.value = false; nowClosing.value = false; }, 260); };
 
+/** Swipe down anywhere on the now-playing screen (except sliders/buttons) to close it. */
+const drag = { y: 0, dy: 0, t: 0, on: false };
+const dragStart = (e: PointerEvent) => {
+  if ((e.target as HTMLElement).closest('input,button')) return;
+  drag.y = e.clientY; drag.dy = 0; drag.t = Date.now(); drag.on = true;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+};
+const dragMove = (e: PointerEvent) => {
+  if (!drag.on) return;
+  drag.dy = Math.max(0, e.clientY - drag.y);
+  const el = e.currentTarget as HTMLElement;
+  el.style.transition = 'none';
+  el.style.transform = `translateY(${drag.dy}px)`;
+};
+const dragEnd = (e: PointerEvent) => {
+  if (!drag.on) return;
+  drag.on = false;
+  const el = e.currentTarget as HTMLElement;
+  const fast = drag.dy / Math.max(1, Date.now() - drag.t) > 0.5;
+  el.style.transition = '';
+  el.style.transform = '';
+  if (drag.dy > 110 || (fast && drag.dy > 30)) closeNow();
+};
+
 /** Average colour of the cover → used to tint the now-playing background. */
 export const tint = signal('247, 103, 7');
 const tints = new Map<string, string>();
@@ -150,7 +174,8 @@ export function PlayerBar() {
         <div class="miniprog" style={{ width: `${(player.position.value / (player.duration.value || 1)) * 100}%` }} />
       </div>
       {nowOpen.value && (
-        <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}>
+        <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}
+          onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
           <button class="icon close" aria-label="Close" onClick={closeNow}><I.Down size={28} /></button>
           <div class={'npcover' + (player.playing.value ? ' playing' : '')}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">

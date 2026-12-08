@@ -180,3 +180,6 @@ input[type=range]::-webkit-slider-thumb{transition:transform .15s}input[type=ran
 @media (max-width:800px){.feedbackbtn{display:none}}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+.nowplaying{touch-action:none}
+.nowplaying:not(.closing){transition:transform .25s var(--ease),background .8s}
