@@ -321,9 +321,9 @@ img{-webkit-user-drag:none;user-drag:none}
 .nowplaying.closing{animation:none}
 /* switching tabs: content slides in from the side you moved towards */
 .main:not(.push){animation:tabin .3s var(--ease) both}
-@keyframes tabin{from{translate:var(--dx,0) 0;opacity:.55}to{translate:0 0;opacity:1}}
+@keyframes tabin{from{translate:var(--dx,0) 0;opacity:.35}to{translate:0 0;opacity:1}}
 /* switching tabs: only the slide – no fading or staggered pop-in of the content (that read as blinking) */
-.main.tabswitch{animation:tabin .5s cubic-bezier(.22,1,.36,1) both}
+.main.tabswitch{animation:tabin .34s cubic-bezier(.3,.7,.2,1) both}
 .main.tabswitch *{animation:none!important}
 .homehead{justify-content:flex-end;min-height:0;margin-bottom:6px}
 /* cards pop in one after another */

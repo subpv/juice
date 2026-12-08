@@ -25,7 +25,33 @@ const LIB = ['songs', 'albums', 'artists', 'playlists'];
 const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
 let lastLib = 'songs';
 
-let prevTab = 0;
+const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'search', 'upload', 'settings', 'dupes'];
+const tabOf = (v: { name: string; kind?: string }) => ORDER.indexOf(v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name);
+const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name === 'collection' ? v.kind + ':' + v.key : v.name);
+let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
+// Every screen change works like a pager: the page you leave slides back and fades while the new one slides in.
+view.subscribe((v) => {
+  const k = pageKey(v as never), idx = tabOf(v as never), coll = v.name === 'collection';
+  const oldKey = lastKey, oldIdx = lastIdx, oldColl = lastColl;
+  lastKey = k; lastIdx = idx; lastColl = coll;
+  if (!oldKey || k === oldKey) return;
+  // list -> album/artist/playlist slides forward, back slides backward; between tabs it follows their order
+  navDir = idx !== oldIdx ? (idx > oldIdx ? 1 : -1) : coll ? 1 : oldColl ? -1 : 0;
+  if (coll && !oldColl) navDir = 1;
+  if (!coll && oldColl) navDir = -1;
+  if (!navDir) return;
+  const main = document.querySelector('.main') as HTMLElement | null;
+  if (!main || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dir = navDir;
+  const r = main.getBoundingClientRect();
+  const g = main.cloneNode(true) as HTMLElement;
+  g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
+  Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none' });
+  document.body.appendChild(g);
+  g.scrollTop = main.scrollTop;
+  const an = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 28}%) scale(.96)`, opacity: 0 }], { duration: 340, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
+  an.onfinish = an.oncancel = () => g.remove();
+});
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
@@ -157,9 +183,7 @@ export function App() {
   const v = view.value;
   const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name === 'dupes' ? 'settings' : v.name;
   if (LIB.includes(active)) lastLib = active;
-  const tabIdx = Math.max(0, NAV.findIndex(([n]) => n === active));
-  const dir = tabIdx === prevTab ? 0 : tabIdx > prevTab ? 1 : -1;
-  prevTab = tabIdx;
+  const dir = navDir;
   return (
     <div class="shell">
       <nav class="nav">
@@ -181,7 +205,7 @@ export function App() {
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
-      <main class={'main' + (v.name === 'collection' ? ' push' : '') + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 70}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
+      <main class={'main' + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'home' && <Home />}
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
