@@ -32,7 +32,7 @@ h1{font-size:30px;font-weight:800}
 .card:hover{background:var(--hover)}.card .cover{margin-bottom:8px}
 .card .title,.title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 
-.track{display:grid;grid-template-columns:28px 44px 1fr minmax(0,1fr) 28px 44px 28px 28px;align-items:center;gap:12px;padding:6px 10px;border-radius:8px}
+.track{display:grid;grid-template-columns:28px 44px minmax(0,2fr) minmax(0,1.2fr) 28px 48px 28px;align-items:center;gap:14px;padding:6px 12px;border-radius:8px}
 .track:hover{background:var(--hover)}.track.active .title{color:var(--accent)}
 .track .meta{min-width:0}.track .album,.track .dur{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 .idx{text-align:center;color:var(--muted);font-size:13px}
@@ -86,7 +86,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
   .playerbar{grid-template-columns:1fr auto;padding:6px 12px;background:#1a1410;border-top:0;margin:0 6px;border-radius:10px}
   .center,.vol,.np>.icon{display:none}.play.mini{display:grid;width:40px;height:40px}.np .cover{width:44px!important;height:44px!important}
   .miniprog{display:block;position:absolute;left:10px;bottom:0;height:2px;background:var(--accent);max-width:calc(100% - 20px)}
-  .track{grid-template-columns:44px 1fr 28px 28px;gap:10px}
+  .track{grid-template-columns:44px 1fr 28px;gap:10px}
   .track .idx,.track .album,.track .dur,.track .icon[aria-label=Like]{display:none}
   .toast{bottom:calc(var(--bar) + var(--nav) + 20px)}
 }
@@ -427,10 +427,11 @@ img{-webkit-user-drag:none;user-drag:none}
 /* vertical scroll is native; sideways drags belong to our swipe gestures (library tabs, shelves) */
 .main{touch-action:pan-y}
 
-.track.hasHandle{grid-template-columns:32px 28px 44px 1fr minmax(0,1fr) 28px 44px 28px 28px}
+.track.hasHandle{grid-template-columns:32px 28px 44px minmax(0,2fr) minmax(0,1.2fr) 28px 48px 28px}
+.track.hasHandle.hasRemove{grid-template-columns:32px 28px 44px minmax(0,2fr) minmax(0,1.2fr) 28px 48px 28px 28px}
 .track .rowhandle{width:32px;height:44px}
 .track.dragging{background:var(--hover);box-shadow:0 8px 24px #000a;position:relative}
-@media (max-width:800px){.track.hasHandle{grid-template-columns:32px 44px 1fr 28px 28px 28px;gap:8px}}
+@media (max-width:800px){.track.hasHandle{grid-template-columns:32px 44px 1fr 28px;gap:8px}.track.hasHandle.hasRemove{grid-template-columns:32px 44px 1fr 28px 28px}}
 .iconbtn.danger{color:#ff7b86}
 @media (max-width:800px){
   .herotext .row{justify-content:center;gap:8px}
@@ -455,3 +456,30 @@ img{-webkit-user-drag:none;user-drag:none}
 .qcard .qmosaic{width:56px;height:56px;flex:none;display:grid;grid-template-columns:1fr 1fr}.qcard .qmosaic img{width:100%;height:100%}
 .homeactions{justify-content:flex-end}
 .cover .mosaic img{opacity:1}
+
+.track.thead{padding-top:0;padding-bottom:8px;margin-bottom:4px;border-radius:0;border-bottom:1px solid #ffffff14;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;pointer-events:none;animation:none;min-height:0}
+.track.thead .dur{text-align:right;letter-spacing:0;overflow:visible;white-space:nowrap;margin-right:-4px}
+@media (max-width:800px){.track.thead{display:none}}
+.dlring{display:inline-block;vertical-align:-3px;margin-right:6px}
+
+/* desktop: more air, bigger art, thin dark scrollbars */
+@media (min-width:801px){
+  .main{padding:30px 40px 48px}
+  .pagehead{margin-bottom:22px}
+  .back{display:inline-block;margin-bottom:16px}
+  .hero{gap:28px;margin:4px 0 30px}
+  .herocover{width:232px}
+  .herotext h1{font-size:clamp(32px,4vw,56px)}
+  .herotext .row{margin-top:16px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:22px}
+  .quick{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-bottom:30px}
+  .shelf{margin-bottom:32px}.shelf h2{font-size:1.3rem;margin-bottom:14px}
+  .shelf-row{gap:20px}.shelf-row .card{width:176px}
+  .tracks{margin:0 -12px}
+  .card .title{font-size:15px}
+}
+@media (min-width:1500px){.main>*{max-width:1320px;margin-left:auto;margin-right:auto}}
+html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
+*::-webkit-scrollbar{width:10px;height:10px}*::-webkit-scrollbar-thumb{background:#3a3a46;border-radius:8px;border:2px solid transparent;background-clip:content-box}*::-webkit-scrollbar-track{background:transparent}
+.desktop-app,.desktop-app *{-webkit-user-select:none;user-select:none}
+.desktop-app input,.desktop-app textarea{-webkit-user-select:text;user-select:text}

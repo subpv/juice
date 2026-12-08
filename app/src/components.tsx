@@ -112,8 +112,11 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   if (!list.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="tracks">
+      {!(playlistId && orderEditing.value === playlistId) && (
+        <div class="track thead" aria-hidden="true"><span class="idx">#</span><span /><span>Title</span><span class="album">Album</span><span /><span class="dur">Time</span><span /></div>
+      )}
       {list.slice(0, limit).map((t, i) => (
-        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId && orderEditing.value === playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i, playlistId ?? null)}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId && orderEditing.value === playlistId ? ' hasHandle' + (playlistId !== 'liked' ? ' hasRemove' : '') : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i, playlistId ?? null)}
           onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i, playlistId ?? null); }}
           {...trackSwipe(t)}>
           {playlistId && orderEditing.value === playlistId && (
@@ -138,10 +141,9 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
           <Cover src={t.cover} size={44} />
           <div class="meta">
             <div class="title">{t.title}</div>
-            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.artist}</div>
+            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.artist}</div>
           </div>
           <div class="muted album">{t.album}</div>
-          {t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>
           <span class="muted dur">{fmt(t.duration)}</span>
           {playlistId && playlistId !== 'liked' && orderEditing.value === playlistId ? (

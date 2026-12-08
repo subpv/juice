@@ -19,7 +19,7 @@ const KEY = 'juice.session';
 // Served by the Juice server itself → talk to the same origin; in the desktop/Android shells or dev, use the public URL.
 const here = typeof location !== 'undefined' ? location : null;
 export const DEFAULT_SERVER =
-  here && /^https?:$/.test(here.protocol) && !(here.hostname === 'tauri.localhost' || (here.hostname === 'localhost' && ['', '5173'].includes(here.port))) ? here.origin : 'https://juice.maidev.dk';
+  here && /^https?:$/.test(here.protocol) && !(here.hostname === 'tauri.localhost' || (here.hostname === 'localhost' && ['', '5173'].includes(here.port))) ? here.origin : ((import.meta as any).env?.VITE_JUICE_SERVER ?? 'https://juice.maidev.dk');
 
 export function loadSession(): Session | null {
   try {

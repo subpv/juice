@@ -17,7 +17,10 @@
         "height": 760,
         "minWidth": 420,
         "minHeight": 560,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "center": true,
+        "theme": "Dark",
+        "backgroundColor": "#0e0e11"
       }
     ],
     "security": {

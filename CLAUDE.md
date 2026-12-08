@@ -39,7 +39,7 @@ Never change the signing key; installed apps could no longer update.
 
 ## Desktop apps (Windows + Fedora)
 Tauri 2 in `app/src-tauri`, bundling the same web UI. Built by `.github/workflows/desktop.yml` (manual dispatch with the version of an existing release; attaches `Juice_X_x64-setup.exe` and `Juice-X-1.x86_64.rpm` to release `vX`). Locally: `cd app && npx tauri build --bundles rpm` (needs libwebkit2gtk-4.1-dev, libgtk-3-dev, librsvg2-dev, libsoup-3.0-dev, patchelf).
-The UI is baked into the app, so desktop users reinstall to get UI changes (the server API stays compatible). Windows build is only verified by CI.
+The desktop app opens the server's own copy of the UI (`main.tsx` redirects to `juice.maidev.dk/?shell=desktop` when reachable), so it updates together with the server; the bundled UI is only an offline fallback. Reinstall is needed only if the native shell (`src-tauri`, `main.tsx` redirect) changes. Not yet tested inside the Tauri binary. Windows build is only verified by CI.
 
 ## Rules
 - Everything except login needs an account; keep it that way. Never commit secrets, keystores or the invite code.
