@@ -24,6 +24,7 @@ export interface Playlist {
 
 export type Repeat = 'off' | 'all' | 'one';
 export type View =
+  | { name: 'home' }
   | { name: 'songs' }
   | { name: 'albums' }
   | { name: 'artists' }

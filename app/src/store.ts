@@ -12,7 +12,7 @@ export const tracks = signal<Track[]>([]);
 export const playlists = signal<Playlist[]>([]);
 export const loading = signal(false);
 export const error = signal('');
-export const view = signal<View>({ name: 'songs' });
+export const view = signal<View>({ name: 'home' });
 export const query = signal('');
 export const toast = signal('');
 
@@ -37,6 +37,7 @@ export function logout() {
   tracks.value = [];
   playlists.value = [];
   localStorage.removeItem('juice.last');
+  home.value = null;
   backend = null;
 }
 
@@ -47,6 +48,7 @@ export async function refresh() {
   loading.value = true;
   error.value = '';
   try {
+    loadHome();
     const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
     tracks.value = t;
     player.restore(new Map(t.map((x) => [x.id, x])));
@@ -56,6 +58,24 @@ export async function refresh() {
   } finally {
     loading.value = false;
   }
+}
+
+export interface HomeData { recent: string[]; top: string[]; plays: number }
+export const home = signal<HomeData | null>(null);
+export async function loadHome() {
+  const s = session.value;
+  if (!s) return;
+  try {
+    const r = await fetch(`${s.serverUrl}/api/home`, { headers: { Authorization: `Bearer ${s.token}` } });
+    if (r.ok) home.value = await r.json();
+  } catch { /* offline: keep what we have */ }
+}
+function reportPlay(trackId: string) {
+  const s = session.value;
+  if (!s) return;
+  fetch(`${s.serverUrl}/api/plays`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ trackId }), keepalive: true })
+    .then(() => { if (home.value) home.value = { ...home.value, recent: [trackId, ...home.value.recent.filter((x) => x !== trackId)], plays: home.value.plays + 1 }; })
+    .catch(() => {});
 }
 
 export async function uploadTrack(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
@@ -68,7 +88,7 @@ export async function uploadTrack(file: File, meta: UploadMeta, onProgress: (f: 
 export function startSession(s: Session) {
   saveSession(s);
   session.value = s;
-  view.value = { name: 'songs' };
+  view.value = { name: 'home' };
   refresh();
 }
 
@@ -133,12 +153,23 @@ class Player {
   private pre = new Audio();
   private preFor = '';
   private original: Track[] = [];
+  private lastT = 0;
+  private listened = 0;
+  private counted = '';
 
   constructor() {
     const a = this.audio;
     a.preload = 'auto';
     a.volume = this.volume.value;
     a.addEventListener('timeupdate', () => {
+      // count a play once ~30 s (or most of a short track) were actually listened to – seeking doesn't count
+      const dt = a.currentTime - this.lastT;
+      this.lastT = a.currentTime;
+      const cur = this.current.value;
+      if (cur && this.counted !== cur.id && dt > 0 && dt < 1.5 && !a.paused) {
+        this.listened += dt;
+        if (this.listened >= Math.min(30, (a.duration || 60) * 0.6)) { this.counted = cur.id; reportPlay(cur.id); }
+      }
       this.position.value = a.currentTime;
       // warm up the next song once this one is well under way, so skipping/auto-advance has no gap
       if (a.duration > 0 && a.currentTime / a.duration > 0.4) {
@@ -210,6 +241,7 @@ class Player {
     if (!t) return;
     this.index.value = i;
     this.position.value = 0;
+    this.listened = 0; this.lastT = 0; this.counted = '';
     this.audio.src = t.url;
     this.audio.play().catch(() => {});
   }

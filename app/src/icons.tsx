@@ -10,6 +10,7 @@ export const Repeat = P('M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 
 export const Heart = ({ on, size = 20 }: { on?: boolean; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" /></svg>
 );
+export const Home = P('M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', false);
 export const Music = P('M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', false);
 export const Disc = P('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', false);
 export const User = P('M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', false);

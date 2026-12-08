@@ -4,6 +4,7 @@ import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
+import { Home } from './home';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
@@ -11,13 +12,13 @@ import { Dialog, cancelDialog } from './dialog';
 import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
 
 const NAV = [
-  ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
+  ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
   ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
 // phone: only 4 tabs; Songs/Albums/Artists/Playlists live together under "Library"
 const LIB = ['songs', 'albums', 'artists', 'playlists'];
-const PHONE_NAV = [['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear]] as const;
+const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
 let lastLib = 'songs';
 
 const online = signal(navigator.onLine);
@@ -57,7 +58,7 @@ export function App() {
         else if (feedbackOpen.value) feedbackOpen.value = false;
         else if (nowOpen.value) closeNow();
         else if (v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
-        else if (v.name !== 'songs') view.value = { name: 'songs' };
+        else if (v.name !== 'home') view.value = { name: 'home' };
         else Cap.minimizeApp();
       });
     })();
@@ -143,6 +144,7 @@ export function App() {
       {!online.value && <div class="offline" role="status">You’re offline — songs from your server can’t load</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
       <main class={'main' + (v.name === 'collection' ? ' push' : '')} style={{ '--dx': `${dir * 36}px` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
+        {v.name === 'home' && <Home />}
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
         {v.name === 'artists' && <Artists />}

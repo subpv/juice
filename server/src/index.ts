@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS tracks(
   duration REAL, hasCover INTEGER DEFAULT 0, uploadedBy TEXT, edited INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, kind TEXT, text TEXT, meta TEXT, created INTEGER, issue TEXT);
+CREATE TABLE IF NOT EXISTS plays(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, trackId TEXT, at INTEGER);
+CREATE INDEX IF NOT EXISTS plays_user ON plays(user, at);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
 `);
@@ -526,6 +528,21 @@ async function api(req: Req, res: Res, url: URL) {
   if (mm0 && m === 'DELETE') {
     for (const r of all('SELECT token FROM sessions WHERE user=?', user)) if (sid(r.token) === mm0[1]) run('DELETE FROM sessions WHERE token=?', r.token);
     return json(res, 200, { ok: true });
+  }
+
+  // Play history: the app reports a song once it has really been listened to (30 s or the whole song).
+  if (p === '/api/plays' && m === 'POST') {
+    const { trackId = '' } = await readJson(req);
+    if (!get('SELECT id FROM tracks WHERE id=?', String(trackId))) return json(res, 404, { error: 'unknown track' });
+    const last = get('SELECT trackId,at FROM plays WHERE user=? ORDER BY id DESC LIMIT 1', user);
+    if (!(last && last.trackId === trackId && Date.now() - last.at < 20e3)) run('INSERT INTO plays(user,trackId,at) VALUES(?,?,?)', user, String(trackId), Date.now());
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/home' && m === 'GET') {
+    const recent = all('SELECT trackId, MAX(at) at FROM plays WHERE user=? GROUP BY trackId ORDER BY at DESC LIMIT 40', user).map((r) => r.trackId as string);
+    const top = all('SELECT trackId, COUNT(*) n FROM plays WHERE user=? AND at>? GROUP BY trackId ORDER BY n DESC, MAX(at) DESC LIMIT 30', user, Date.now() - 30 * 864e5)
+      .map((r) => r.trackId as string);
+    return json(res, 200, { recent, top, plays: (get('SELECT COUNT(*) n FROM plays WHERE user=?', user)?.n as number) ?? 0 });
   }
 
   if (p === '/api/tracks' && m === 'GET') return json(res, 200, all('SELECT * FROM tracks ORDER BY artist, album, discNo, trackNo, title').map(trackJson));
