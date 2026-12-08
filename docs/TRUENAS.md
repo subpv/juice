@@ -70,3 +70,19 @@ To also create a GitHub issue labelled `feedback` for each one (screen, app vers
    Repository access: only `subpv/juice`. Permissions: **Issues → Read and write**.
 2. Add `JUICE_GITHUB_TOKEN: "<token>"` to the app's environment (and `JUICE_GITHUB_REPO: "owner/name"` if the repo is not `subpv/juice`). Restart the app.
 3. To act on feedback, tell Claude: "read the open feedback issues in subpv/juice and implement them".
+
+## Automatic updates (Watchtower)
+Add a second service next to `juice` in the Custom App YAML. It checks GHCR every hour and restarts Juice when a new `:latest` image exists:
+
+```yaml
+  watchtower:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      WATCHTOWER_POLL_INTERVAL: "3600"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_LABEL_ENABLE: "true"
+```
+and give the `juice` service `labels: ["com.centurylinklabs.watchtower.enable=true"]`.
