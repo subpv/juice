@@ -220,7 +220,7 @@ const trackJson = (r: Row) => ({
 
 function sendFile(req: Req, res: Res, file: string, mime: string, st: fs.Stats) {
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
-  const base = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+  const base = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': (res.getHeader('Cache-Control') as string) ?? 'private, max-age=86400' };
   if (range) {
     let start = range[1] ? Number(range[1]) : st.size - Number(range[2]);
     let end = range[1] && range[2] ? Number(range[2]) : st.size - 1;
@@ -488,7 +488,13 @@ async function appFiles(req: Req, res: Res, url: URL) {
   const st = await fsp.stat(f).catch(() => null);
   if (!st) return json(res, 404, { error: 'no release bundled' });
   const mime = name.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/json';
-  if (name.endsWith('.json')) res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store'); // Cloudflare/browsers must never serve an old APK
+  if (name === 'latest.json') {
+    // The download link carries the version, so no cache anywhere can hand out an older APK.
+    const info = JSON.parse(await fsp.readFile(f, 'utf8'));
+    info.apk = `/app/juice.apk?v=${encodeURIComponent(info.version)}`;
+    return json(res, 200, info);
+  }
   sendFile(req, res, f, mime, st);
 }
 
