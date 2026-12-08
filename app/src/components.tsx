@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
-  addToPlaylist, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
+  addToPlaylist, artistImg, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -19,6 +19,25 @@ export const Cover = ({ src, size, round }: { src?: string; size?: number; round
     {src ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} ref={(el) => { if (el?.complete && el.naturalWidth) el.classList.add('in'); }} onLoad={(e) => (e.currentTarget as HTMLElement).classList.add('in')} /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
   </div>
 );
+
+/** A playlist's picture: its own photo if one is set, else the covers of its first four songs (one cover if there are fewer than four different ones). */
+export function playlistCovers(p: { id: string; trackIds: string[] }): string[] {
+  const own = artistImg('pl:' + p.id);
+  if (own) return [own];
+  const seen: string[] = [];
+  for (const id of p.trackIds) {
+    const cv = trackById.value.get(id)?.cover;
+    if (cv && !seen.includes(cv)) seen.push(cv);
+    if (seen.length === 4) return seen;
+  }
+  return seen.slice(0, 1);
+}
+export const PlaylistCover = ({ p, round }: { p: { id: string; trackIds: string[] }; round?: boolean }) => {
+  const cv = playlistCovers(p);
+  return cv.length === 4
+    ? <div class="cover"><div class="mosaic">{cv.map((c) => <img src={c} alt="" decoding="async" loading="lazy" />)}</div></div>
+    : <Cover src={cv[0]} round={round} />;
+};
 
 // ---- "add to playlist" sheet ---------------------------------------------
 export const sheetTrack = signal<Track | null>(null);

@@ -496,3 +496,6 @@ img{-webkit-user-drag:none;user-drag:none}
 
 .row-btn.danger{color:#ff6b6b}
 .grid .card{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.qcard .qmosaic{width:56px;height:56px;flex:none;display:grid;grid-template-columns:1fr 1fr}.qcard .qmosaic img{width:100%;height:100%}
+.homeactions{justify-content:flex-end}
+.cover .mosaic img{opacity:1}

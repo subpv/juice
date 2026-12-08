@@ -1,5 +1,5 @@
 import { computed } from '@preact/signals';
-import { Cover } from './components';
+import { Cover, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { artistImg, home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
@@ -24,15 +24,6 @@ const addedAlbums = computed(() => {
 });
 const jumpBack = computed(() => albumsOf(recentTracks.value, 14));
 
-/** A rotating mix: favourites and what you play most, topped up with random songs. Different every time you open the app. */
-function makeMix(): Track[] {
-  const pool = new Map<string, Track>();
-  for (const t of topTracks.value) pool.set(t.id, t);
-  for (const id of liked.value) { const t = trackById.value.get(id); if (t) pool.set(t.id, t); }
-  const rest = tracks.value.filter((t) => !pool.has(t.id)).sort(() => Math.random() - 0.5).slice(0, Math.max(0, 40 - pool.size));
-  return [...pool.values(), ...rest].sort(() => Math.random() - 0.5).slice(0, 40);
-}
-
 function Shelf({ title, children }: { title: string; children: preact.ComponentChildren }) {
   return (
     <section class="shelf">
@@ -56,7 +47,6 @@ const TrackCard = ({ t, list, i }: { t: Track; list: Track[]; i: number }) => (
   </button>
 );
 
-let mix: Track[] | null = null;
 export function Home() {
   const all = tracks.value;
   const name = session.value?.user;
@@ -72,25 +62,22 @@ export function Home() {
       </>
     );
   }
-  if (!mix || (mix.length === 0 && all.length)) mix = makeMix();
-  const quick: { label: string; cover?: string; on?: boolean; go: () => void }[] = [];
+  const quick: { label: string; cover?: string; covers?: string[]; on?: boolean; go: () => void }[] = [];
   const nowAlbum = player.current.value?.album;
   const nowSrc = player.source;
   if (liked.value.size) quick.push({ label: 'Liked Songs', go: () => (view.value = { name: 'collection', kind: 'playlist', key: 'liked' }) });
   for (const [a, l] of jumpBack.value.slice(0, 6 - quick.length)) quick.push({ label: a, on: a === nowAlbum, cover: l.find((t) => t.cover)?.cover, go: () => (view.value = { name: 'collection', kind: 'album', key: a }) });
-  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, cover: artistImg('pl:' + p.id) ?? p.trackIds.map((id) => trackById.value.get(id)?.cover).find(Boolean), go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
+  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, covers: playlistCovers(p), go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
   return (
     <>
       <div class="homeactions">
-        <button class="pill" onClick={() => { player.shuffle.value = true; player.playList(all, Math.floor(Math.random() * all.length)); }}><I.Shuffle size={18} /> Shuffle all</button>
-        <button class="pill ghost" onClick={() => { mix = makeMix(); player.shuffle.value = false; player.playList(mix, 0); }}><I.Play size={18} /> Play your mix</button>
-      <div class="grow" /><GearBtn />
+        <div class="grow" /><GearBtn />
       </div>
       {quick.length > 0 && (
         <div class="quick">
           {quick.map((q, i) => (
             <button class={'qcard' + (q.on ? ' on' : '')} style={{ '--i': i }} onClick={q.go}>
-              {q.cover ? <img src={q.cover} alt="" loading="lazy" /> : <span class="qicon"><I.Heart size={22} /></span>}
+              {q.covers && q.covers.length >= 4 ? <span class="qmosaic">{q.covers.map((c) => <img src={c} alt="" loading="lazy" />)}</span> : (q.cover ?? q.covers?.[0]) ? <img src={q.cover ?? q.covers![0]} alt="" loading="lazy" /> : <span class="qicon"><I.Heart size={22} /></span>}
               <b>{q.label}</b>
             </button>
           ))}

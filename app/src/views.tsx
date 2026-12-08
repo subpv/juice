@@ -1,4 +1,4 @@
-import { Cover, LibTabs, PageHead, TrackList, orderEditing } from './components';
+import { Cover, LibTabs, PageHead, PlaylistCover, TrackList, playlistCovers, orderEditing } from './components';
 import { buzz, dismissDown } from './gestures';
 import * as I from './icons';
 import {
@@ -149,7 +149,7 @@ export function Playlists() {
       <div class="grid">
         {playlists.value.map((p) => (
           <button class="card" {...(p.id !== 'liked' ? holdMenu(p.id) : {})} onClick={() => { if (Date.now() - held < 600) return; view.value = { name: 'collection', kind: 'playlist', key: p.id }; }}>
-            <Cover src={artistImg('pl:' + p.id) ?? p.trackIds.map((id) => trackById.value.get(id)?.cover).find(Boolean)} />
+            <PlaylistCover p={p} />
             <div class="title">{p.name}</div>
             <div class="muted small">{p.trackIds.length} songs</div>
           </button>
@@ -187,9 +187,9 @@ export function Collection() {
       <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back[0].toUpperCase() + back.slice(1)}</button>
       <section class="hero">
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
-          {covers.length >= 4 && v.kind === 'playlist' && !artistImg('pl:' + v.key)
-            ? <div class="mosaic">{covers.slice(0, 4).map((c) => <img src={c} alt="" decoding="async" />)}</div>
-            : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : v.kind === 'playlist' ? artistImg('pl:' + v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
+          {v.kind === 'playlist' && pl
+            ? (() => { const pc = playlistCovers(pl); return pc.length === 4 ? <div class="mosaic">{pc.map((c) => <img src={c} alt="" decoding="async" />)}</div> : <Cover src={pc[0]} />; })()
+            : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
         </div>
         <div class="herotext">
           <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
