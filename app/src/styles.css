@@ -371,3 +371,21 @@ img{-webkit-user-drag:none;user-drag:none}
 .panel{margin-bottom:14px}.panel+p.muted.small{margin:18px 4px 0}
 .panel b{font-size:16px}.panel .muted.small{line-height:1.45}
 .sheet.feedback{gap:10px}.sheet.feedback .chips{margin:4px 0 2px}.sheet.feedback p.muted{line-height:1.45;margin:0 2px}.sheet.feedback .row{margin-top:4px}
+
+/* ---- 4-tab phone navigation + library switcher ---- */
+.nav button.pnav{display:none}
+.libseg{display:none}
+@media (max-width:800px){
+  .nav button.dnav{display:none}
+  .nav button.pnav{display:flex}
+  .nav button:not(.active) span{display:inline}          /* four tabs have room for labels */
+  .nav button.active span{font-weight:700}
+  .nav button{min-height:50px;gap:3px}
+  .nav button.pnav span{font-size:11px}
+  .libseg{display:flex;gap:6px;margin:0 0 12px;padding:4px;background:var(--panel);border-radius:14px;animation:rise .35s var(--ease) both}
+  .libseg button{flex:1;padding:9px 4px;border-radius:10px;font-weight:700;font-size:13px;color:var(--muted);transition:background .2s,color .2s,transform .15s var(--ease)}
+  .libseg button.on{background:var(--accent);color:#000}
+  .libseg button:active{transform:scale(.96)}
+  .libseg+.pagehead{margin-bottom:10px;min-height:0}.libseg+.pagehead h1{display:none}.libseg+.pagehead .grow{display:block}
+}
+@media (max-width:800px){.libseg+.pagehead .grow{display:none}.libseg+.pagehead{flex-wrap:nowrap}.libseg+.pagehead .pill{flex:1;justify-content:center}}

@@ -1,4 +1,4 @@
-import { Cover, PageHead, TrackList } from './components';
+import { Cover, LibTabs, PageHead, TrackList } from './components';
 import * as I from './icons';
 import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
@@ -40,6 +40,7 @@ export function Songs() {
   const list = sortedSongs.value;
   return (
     <>
+      <LibTabs />
       <PageHead title="Songs"><PlayAll list={list} /></PageHead>
       {list.length > 1 && (
         <div class="chips sorts" role="tablist" aria-label="Sort songs">
@@ -80,11 +81,12 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
     </div>
   );
 }
-export const Albums = () => (<><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
+export const Albums = () => (<><LibTabs /><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
 export function Artists() {
   const list = artistList.value;
   return (
     <>
+      <LibTabs />
       <PageHead title="Artists" />
       {!list.length ? <p class="muted empty">Nothing here yet.</p> : (
         <div class="grid">
@@ -104,6 +106,7 @@ export function Artists() {
 export function Playlists() {
   return (
     <>
+      <LibTabs />
       <PageHead title="Playlists">
         <button class="pill" onClick={async () => { const n = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' }); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
       </PageHead>

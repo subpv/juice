@@ -15,6 +15,11 @@ const NAV = [
   ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
+// phone: only 4 tabs; Songs/Albums/Artists/Playlists live together under "Library"
+const LIB = ['songs', 'albums', 'artists', 'playlists'];
+const PHONE_NAV = [['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear]] as const;
+let lastLib = 'songs';
+
 const online = signal(navigator.onLine);
 let prevTab = 0;
 
@@ -112,6 +117,7 @@ export function App() {
   if (!session.value) return <Login />;
   const v = view.value;
   const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name;
+  if (LIB.includes(active)) lastLib = active;
   const tabIdx = Math.max(0, NAV.findIndex(([n]) => n === active));
   const dir = tabIdx === prevTab ? 0 : tabIdx > prevTab ? 1 : -1;
   prevTab = tabIdx;
@@ -120,10 +126,18 @@ export function App() {
       <nav class="nav">
         <div class="brand"><img src="/favicon.svg" alt="" width="34" height="34" /><span>Juice</span></div>
         {NAV.map(([n, label, Icon]) => (
-          <button class={active === n ? 'active' : ''} onClick={() => (view.value = { name: n } as never)}>
+          <button class={'dnav' + (active === n ? ' active' : '')} onClick={() => (view.value = { name: n } as never)}>
             <Icon size={22} /><span>{label}</span>
           </button>
         ))}
+        {PHONE_NAV.map(([n, label, Icon]) => {
+          const on = n === 'library' ? LIB.includes(active) : active === n;
+          return (
+            <button class={'pnav' + (on ? ' active' : '')} onClick={() => (view.value = { name: n === 'library' ? lastLib : n } as never)}>
+              <Icon size={24} /><span>{label}</span>
+            </button>
+          );
+        })}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — songs from your server can’t load</div>}
