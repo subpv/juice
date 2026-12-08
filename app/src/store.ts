@@ -131,8 +131,6 @@ class Player {
   private pre = new Audio();
   private preFor = '';
   private original: Track[] = [];
-  /** false only when the user (or a media key) paused on purpose */
-  private wantPlay = false;
 
   constructor() {
     const a = this.audio;
@@ -149,12 +147,9 @@ class Player {
     a.addEventListener('waiting', () => (this.buffering.value = true));
     for (const ev of ['playing', 'canplay', 'pause', 'error', 'emptied']) a.addEventListener(ev, () => (this.buffering.value = false));
     a.addEventListener('durationchange', () => (this.duration.value = isFinite(a.duration) ? a.duration : 0));
-    a.addEventListener('play', () => { this.playing.value = true; this.wantPlay = true; });
-    a.addEventListener('pause', () => {
-      this.playing.value = false;
-      // Android sometimes pauses the web view when the app is in the background: keep going.
-      if (this.wantPlay && document.hidden && !a.ended) setTimeout(() => this.wantPlay && a.paused && a.play().catch(() => {}), 150);
-    });
+    a.addEventListener('play', () => (this.playing.value = true));
+    // A pause is always respected (you, a headset, or another app such as YouTube taking over the sound).
+    a.addEventListener('pause', () => (this.playing.value = false));
     a.addEventListener('ended', () => { if (this.sleepAt.value === 'song') { this.sleepAt.value = null; this.userPause(); return; } this.next(true); });
     a.addEventListener('error', () => {
       showToast('Cannot play this file');
@@ -224,7 +219,7 @@ class Player {
     this.sleepAt.value = v === null ? null : v === 'song' ? 'song' : Date.now() + v * 60000;
     if (typeof v === 'number') this.sleepTimer = window.setTimeout(() => { this.sleepAt.value = null; this.userPause(); }, v * 60000);
   }
-  userPause() { this.wantPlay = false; this.audio.pause(); }
+  userPause() { this.audio.pause(); }
   toggle() {
     if (!this.current.value) return;
     if (this.audio.paused) this.audio.play().catch(() => {}); else this.userPause();
