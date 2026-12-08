@@ -278,7 +278,8 @@ class Player {
   /** The transition to use after the current song: the playlist's own DJ setting, else the app-wide crossfade. */
   private transition(): Transition | null {
     const pl = this.source ? playlists.value.find((p) => p.id === this.source) : null;
-    if (pl?.transition) return pl.transition;
+    // 'echo' was removed (it could cut the sound); playlists that still have it get a plain smooth blend
+    if (pl?.transition) return pl.transition.style === 'echo' ? { ...pl.transition, style: 'fade' } : pl.transition;
     return crossfadeSecs.value ? { style: 'fade', secs: crossfadeSecs.value } : null;
   }
   private maybeCrossfade(a: HTMLAudioElement) {

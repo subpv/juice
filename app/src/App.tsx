@@ -9,7 +9,7 @@ import { online } from './offline';
 import { TransitionSheet } from './fxui';
 import { Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
-import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
+import { plMenu, Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
 import { Dialog, cancelDialog } from './dialog';
@@ -79,7 +79,8 @@ export function App() {
         if (cancelDialog()) return;
         if (editing.value) { editing.value = null; return; }
         if (lyricsEditing.value) { lyricsEditing.value = null; return; }
-        if (sheetTrack.value) sheetTrack.value = null;
+        if (plMenu.value) plMenu.value = null;
+        else if (sheetTrack.value) sheetTrack.value = null;
         else if (queueOpen.value) queueOpen.value = false;
         else if (feedbackOpen.value) feedbackOpen.value = false;
         else if (nowOpen.value) closeNow();

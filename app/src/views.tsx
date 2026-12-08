@@ -1,4 +1,5 @@
-import { Cover, LibTabs, PageHead, TrackList } from './components';
+import { Cover, LibTabs, PageHead, TrackList, orderEditing } from './components';
+import { buzz, dismissDown } from './gestures';
 import * as I from './icons';
 import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
@@ -107,17 +108,48 @@ export function Artists() {
   );
 }
 
+export const plMenu = signal<string | null>(null);
+function PlaylistMenu() {
+  const p = playlists.value.find((x) => x.id === plMenu.value);
+  if (!p) return null;
+  const close = () => (plMenu.value = null);
+  const grab = dismissDown('.sheet', close);
+  return (
+    <div class="scrim" onClick={() => { if (Date.now() - held > 700) close(); }}>
+      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+        <div class="sheethead" {...grab}><span class="grabber" aria-hidden="true" /><h3>{p.name}</h3></div>
+        <button class="row-btn" onClick={() => { close(); editing.value = { kind: 'artist', tracks: [], key: 'pl:' + p.id, name: p.name }; }}>Change picture</button>
+        <button class="row-btn" onClick={async () => { close(); const n = await askText({ title: 'Rename playlist', value: p.name, ok: 'Save' }); if (n) renamePlaylist(p.id, n); }}>Rename</button>
+        <button class="row-btn danger" onClick={async () => { close(); if (await askConfirm({ title: `Delete “${p.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) deletePlaylist(p.id); }}>Delete playlist</button>
+      </div>
+    </div>
+  );
+}
+/** Press and hold a playlist card for its menu. */
+const holdMenu = (id: string) => {
+  let t = 0, x = 0, y = 0;
+  const stop = () => clearTimeout(t);
+  return {
+    onPointerDown: (e: PointerEvent) => { x = e.clientX; y = e.clientY; stop(); t = window.setTimeout(() => { buzz(15); plMenu.value = id; held = Date.now(); }, 480); },
+    onPointerMove: (e: PointerEvent) => { if (Math.abs(e.clientX - x) > 8 || Math.abs(e.clientY - y) > 8) stop(); },
+    onPointerUp: stop, onPointerCancel: stop,
+    onContextMenu: (e: Event) => { e.preventDefault(); stop(); if (Date.now() - held > 600) { buzz(15); plMenu.value = id; held = Date.now(); } },
+  };
+};
+let held = 0;
+
 export function Playlists() {
   return (
     <>
+      <PlaylistMenu />
       <LibTabs />
       <PageHead title="Playlists">
         <button class="pill" onClick={async () => { const n = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' }); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
       </PageHead>
       <div class="grid">
         {playlists.value.map((p) => (
-          <button class="card" onClick={() => (view.value = { name: 'collection', kind: 'playlist', key: p.id })}>
-            <Cover src={p.trackIds.map((id) => trackById.value.get(id)?.cover).find(Boolean)} />
+          <button class="card" {...(p.id !== 'liked' ? holdMenu(p.id) : {})} onClick={() => { if (Date.now() - held < 600) return; view.value = { name: 'collection', kind: 'playlist', key: p.id }; }}>
+            <Cover src={artistImg('pl:' + p.id) ?? p.trackIds.map((id) => trackById.value.get(id)?.cover).find(Boolean)} />
             <div class="title">{p.name}</div>
             <div class="muted small">{p.trackIds.length} songs</div>
           </button>
@@ -129,6 +161,7 @@ export function Playlists() {
 
 export function Collection() {
   const v = view.value;
+  useEffect(() => () => { orderEditing.value = null; }, [v.name === 'collection' ? v.key : '']);
   if (v.name !== 'collection') return null;
   let title = v.key, list: Track[] = [], pl;
   if (v.kind === 'playlist') {
@@ -154,9 +187,9 @@ export function Collection() {
       <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back[0].toUpperCase() + back.slice(1)}</button>
       <section class="hero">
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
-          {covers.length >= 4 && v.kind === 'playlist'
+          {covers.length >= 4 && v.kind === 'playlist' && !artistImg('pl:' + v.key)
             ? <div class="mosaic">{covers.slice(0, 4).map((c) => <img src={c} alt="" decoding="async" />)}</div>
-            : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
+            : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : v.kind === 'playlist' ? artistImg('pl:' + v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
         </div>
         <div class="herotext">
           <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
@@ -164,10 +197,9 @@ export function Collection() {
           <span class="muted small">{meta.join(' · ')}</span>
           <div class="row"><PlayAll list={list} source={pl?.id} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{pl && (
             <button class={'iconbtn' + (pl.transition ? ' done' : '')} aria-label="Transitions" title="DJ transitions" onClick={() => (transitionFor.value = pl!.id)}><I.Wave size={20} /></button>
-          )}{pl && pl.id !== 'liked' && (<>
-            <button class="iconbtn" aria-label="Rename playlist" title="Rename playlist" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}><I.Pencil size={20} /></button>
-            <button class="iconbtn danger" aria-label="Delete playlist" title="Delete playlist" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}><I.Trash size={20} /></button>
-          </>)}{v.kind === 'artist' && list.length > 0 && (
+          )}{pl && list.length > 1 && (
+            <button class={'iconbtn' + (orderEditing.value === pl.id ? ' done' : '')} aria-label={orderEditing.value === pl.id ? 'Done editing' : 'Edit order'} title={orderEditing.value === pl.id ? 'Done' : 'Edit order and remove songs'} onClick={() => (orderEditing.value = orderEditing.value === pl!.id ? null : pl!.id)}>{orderEditing.value === pl.id ? <I.Check size={20} /> : <I.Pencil size={20} />}</button>
+          )}{v.kind === 'artist' && list.length > 0 && (
             <button class="iconbtn" aria-label="Change artist picture" title="Change artist picture" onClick={() => (editing.value = { kind: 'artist', tracks: list, key: v.key, name: title })}><I.Pencil size={20} /></button>
           )}{v.kind === 'album' && list.length > 0 && (
             <button class="iconbtn" aria-label="Edit album and cover" title="Edit album and cover" onClick={() => (editing.value = { kind: 'album', tracks: list })}><I.Pencil size={20} /></button>

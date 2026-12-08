@@ -10,7 +10,6 @@ const STYLES: { id: '' | TransitionStyle; name: string; hint: string }[] = [
   { id: '', name: 'Default', hint: 'Uses the crossfade from Settings (or none).' },
   { id: 'fade', name: 'Smooth blend', hint: 'One song fades out while the next fades in.' },
   { id: 'filter', name: 'Filter sweep', hint: 'The old song gets muffled while the next opens up – a classic DJ move.' },
-  { id: 'echo', name: 'Echo out', hint: 'The old song drops out in an echo trail as the next one comes in.' },
 ];
 
 export function TransitionSheet() {
@@ -41,7 +40,7 @@ export function TransitionSheet() {
               onInput={(e) => set(style as TransitionStyle, Number((e.target as HTMLInputElement).value))} />
           </label>
         )}
-        <p class="muted small">Needs songs longer than three times the length. Filter sweep and echo use extra audio processing – if music stops when the screen is off, switch back to Smooth blend.</p>
+        <p class="muted small">Needs songs longer than three times the length. Filter sweep uses extra audio processing – if music stops when the screen is off, switch back to Smooth blend.</p>
         <div class="dlg-actions"><button type="button" class="pill" onClick={close}>Done</button></div>
       </div>
     </div>

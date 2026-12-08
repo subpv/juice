@@ -83,7 +83,7 @@ export function EditSheet() {
           }} />
         </div>
         <div class="dlg-fields">
-          {e.kind === 'artist' ? <p class="muted small">Pick any photo – it is shown on the artist’s page and in the Artists list.</p> : e.kind === 'track' ? <>
+          {e.kind === 'artist' ? <p class="muted small">{e.key?.startsWith('pl:') ? 'Pick any photo – it becomes the playlist’s picture.' : 'Pick any photo – it is shown on the artist’s page and in the Artists list.'}</p> : e.kind === 'track' ? <>
             {field('title', 'Title')}
             {field('artist', 'Artist')}
             {field('feat', 'Featured artists', { placeholder: 'comma separated' })}

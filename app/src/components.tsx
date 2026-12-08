@@ -22,6 +22,8 @@ export const Cover = ({ src, size, round }: { src?: string; size?: number; round
 
 // ---- "add to playlist" sheet ---------------------------------------------
 export const sheetTrack = signal<Track | null>(null);
+/** Id of the playlist whose song order is being edited (pen button); null = not editing. */
+export const orderEditing = signal<string | null>(null);
 export function Sheet() {
   const t = sheetTrack.value;
   if (!t) return null;
@@ -97,10 +99,10 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   return (
     <div class="tracks">
       {list.slice(0, limit).map((t, i) => (
-        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i, playlistId ?? null)}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId && orderEditing.value === playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i, playlistId ?? null)}
           onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i, playlistId ?? null); }}
           {...trackSwipe(t)}>
-          {playlistId && (
+          {playlistId && orderEditing.value === playlistId && (
             <button class="icon handle rowhandle" aria-label="Drag to reorder" onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => {
                 const row = (e.currentTarget as HTMLElement).closest('.track') as HTMLElement;
@@ -128,7 +130,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
           {t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>
           <span class="muted dur">{fmt(t.duration)}</span>
-          {playlistId && playlistId !== 'liked' ? (
+          {playlistId && playlistId !== 'liked' && orderEditing.value === playlistId ? (
             <button class="icon" aria-label="Remove" onClick={(e) => { e.stopPropagation(); removeFromPlaylist(playlistId, t.id); }}><I.Trash size={18} /></button>
           ) : null}
           <button class="icon" aria-label="More" onClick={(e) => { e.stopPropagation(); sheetTrack.value = t; }}><I.Dots /></button>

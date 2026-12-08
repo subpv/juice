@@ -2,7 +2,7 @@ import { computed } from '@preact/signals';
 import { Cover } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
-import { home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
+import { artistImg, home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
 
 /** Distinct albums in the order their tracks appear. */
@@ -78,7 +78,7 @@ export function Home() {
   const nowSrc = player.source;
   if (liked.value.size) quick.push({ label: 'Liked Songs', go: () => (view.value = { name: 'collection', kind: 'playlist', key: 'liked' }) });
   for (const [a, l] of jumpBack.value.slice(0, 6 - quick.length)) quick.push({ label: a, on: a === nowAlbum, cover: l.find((t) => t.cover)?.cover, go: () => (view.value = { name: 'collection', kind: 'album', key: a }) });
-  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
+  for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, cover: artistImg('pl:' + p.id) ?? p.trackIds.map((id) => trackById.value.get(id)?.cover).find(Boolean), go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
   return (
     <>
       <div class="homeactions">
