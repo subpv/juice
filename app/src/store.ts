@@ -150,7 +150,7 @@ class Player {
     a.addEventListener('play', () => (this.playing.value = true));
     // A pause is always respected (you, a headset, or another app such as YouTube taking over the sound).
     a.addEventListener('pause', () => (this.playing.value = false));
-    a.addEventListener('ended', () => { if (this.sleepAt.value === 'song') { this.sleepAt.value = null; this.userPause(); return; } this.next(true); });
+    a.addEventListener('ended', () => this.next(true));
     a.addEventListener('error', () => {
       showToast('Cannot play this file');
       this.next(true);
@@ -210,14 +210,6 @@ class Player {
     this.position.value = 0;
     this.audio.src = t.url;
     this.audio.play().catch(() => {});
-  }
-  /** Sleep timer: minutes from now, 'song' = after the current song, null = off. */
-  sleepAt = signal<number | 'song' | null>(null);
-  private sleepTimer = 0;
-  setSleep(v: number | 'song' | null) {
-    clearTimeout(this.sleepTimer);
-    this.sleepAt.value = v === null ? null : v === 'song' ? 'song' : Date.now() + v * 60000;
-    if (typeof v === 'number') this.sleepTimer = window.setTimeout(() => { this.sleepAt.value = null; this.userPause(); }, v * 60000);
   }
   userPause() { this.audio.pause(); }
   toggle() {
