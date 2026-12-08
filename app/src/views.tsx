@@ -6,7 +6,9 @@ import {
 } from './store';
 import { DEFAULT_SERVER, login } from './api';
 import { signal } from '@preact/signals';
-import { byTrackNo, groupBy } from './util';
+import { artistIndex, artistKey, byTrackNo, groupBy, parseFilename } from './util';
+import { uploadTrack, showToast } from './store';
+import { useState } from 'preact/hooks';
 import type { Track } from './types';
 
 const PlayAll = ({ list }: { list: Track[] }) => (
@@ -44,7 +46,25 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
   );
 }
 export const Albums = () => (<><PageHead title="Albums" /><Grid kind="album" groups={groupBy(tracks.value, 'album')} /></>);
-export const Artists = () => (<><PageHead title="Artists" /><Grid kind="artist" groups={groupBy(tracks.value, 'artist')} /></>);
+export function Artists() {
+  const list = artistIndex(tracks.value);
+  return (
+    <>
+      <PageHead title="Artists" />
+      {!list.length ? <p class="muted empty">Nothing here yet.</p> : (
+        <div class="grid">
+          {list.map((a) => (
+            <button class="card" onClick={() => (view.value = { name: 'collection', kind: 'artist', key: a.key })}>
+              <Cover src={a.tracks.find((t) => t.cover)?.cover} round />
+              <div class="title">{a.name}</div>
+              <div class="muted small">{a.tracks.length} songs</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 export function Playlists() {
   return (
@@ -75,7 +95,9 @@ export function Collection() {
     list = (pl?.trackIds ?? []).map((id) => trackById.value.get(id)).filter(Boolean) as Track[];
   } else {
     const k = v.kind;
-    list = tracks.value.filter((t) => t[k] === v.key).sort(v.kind === 'album' ? byTrackNo : (a, b) => a.album.localeCompare(b.album) || byTrackNo(a, b));
+    const art = k === 'artist' ? artistIndex(tracks.value).find((a) => a.key === v.key) : undefined;
+    if (art) title = art.name;
+    list = (k === 'artist' ? art?.tracks ?? [] : tracks.value.filter((t) => t.album === v.key)).sort(v.kind === 'album' ? byTrackNo : (a, b) => a.album.localeCompare(b.album) || byTrackNo(a, b));
   }
   const back = v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists';
   return (
@@ -87,6 +109,12 @@ export function Collection() {
           <button class="link" onClick={() => { const n = prompt('Rename playlist', pl!.name); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
           <button class="link danger" onClick={() => { if (confirm(`Delete “${pl!.name}”?`)) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
+      )}
+      {v.kind === 'artist' && (
+        <>
+          <p class="muted small">{list.length} songs · {new Set(list.map((t) => t.album)).size} albums</p>
+          <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>
+        </>
       )}
       <TrackList list={list} playlistId={pl?.id} />
     </>
@@ -114,6 +142,7 @@ export function Settings() {
       <div class="panel">
         <div><span class="muted">Mode</span> {s.mode === 'demo' ? 'Demo (offline)' : 'Server'}</div>
         {s.mode === 'server' && <div><span class="muted">Server</span> {s.serverUrl}</div>}
+        {s.user && <div><span class="muted">User</span> {s.user}</div>}
         <div><span class="muted">Library</span> {tracks.value.length} songs · {liked.value.size} liked</div>
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
@@ -125,12 +154,12 @@ export function Settings() {
   );
 }
 
-const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal('');
+const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal(''), user = signal(localStorage.getItem('juice.user') ?? '');
 export function Login() {
   const submit = async (e: Event) => {
     e.preventDefault();
     busy.value = true; loginErr.value = '';
-    try { startSession(await login(url.value, pw.value)); }
+    try { localStorage.setItem('juice.user', user.value); startSession(await login(url.value, user.value.trim(), pw.value)); }
     catch (err) { loginErr.value = (err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message; }
     finally { busy.value = false; }
   };
@@ -141,11 +170,95 @@ export function Login() {
       <p class="muted">Your music, your server.</p>
       <form onSubmit={submit}>
         <label>Server<input type="url" required value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
+        <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
         <label>Password<input type="password" required autocomplete="current-password" value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} /></label>
         {loginErr.value && <p class="err">{loginErr.value}</p>}
         <button class="pill big" disabled={busy.value}>{busy.value ? 'Signing in…' : 'Sign in'}</button>
       </form>
       <button class="link" onClick={() => startSession({ mode: 'demo', serverUrl: '', token: '' })}>Try demo mode</button>
     </div>
+  );
+}
+
+// ---- upload ---------------------------------------------------------------
+interface Item {
+  id: number; file: File; title: string; artist: string; album: string;
+  state: 'ready' | 'uploading' | 'done' | 'error'; progress: number; msg?: string;
+}
+let seq = 0;
+const AUDIO = /\.(mp3|flac|m4a|aac|ogg|oga|opus|wav|wma|aiff?)$/i;
+
+export function Upload() {
+  const v = view.value;
+  const preset = v.name === 'upload' ? v.artist ?? '' : '';
+  const [items, setItems] = useState<Item[]>([]);
+  const [drag, setDrag] = useState(false);
+  const known = artistIndex(tracks.value);
+  const canonical = (n: string) => known.find((a) => a.key === artistKey(n))?.name;
+
+  const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const add = (files: FileList | File[]) => {
+    const fresh = [...files].filter((f) => f.type.startsWith('audio/') || AUDIO.test(f.name)).map<Item>((file) => {
+      const g = parseFilename(file.name);
+      const artist = preset || g.artist;
+      return { id: ++seq, file, title: g.title, artist: canonical(artist) ?? artist, album: '', state: 'ready', progress: 0 };
+    });
+    if (fresh.length < [...files].length) showToast('Skipped files that are not audio');
+    setItems((xs) => [...xs, ...fresh]);
+  };
+  const send = async (it: Item) => {
+    patch(it.id, { state: 'uploading', progress: 0, msg: undefined });
+    try {
+      const artist = canonical(it.artist) ?? it.artist.trim();
+      await uploadTrack(it.file, { title: it.title.trim(), artist, album: it.album.trim() || 'Singles' }, (f) => patch(it.id, { progress: f }));
+      patch(it.id, { state: 'done', progress: 1, artist });
+    } catch (e) {
+      patch(it.id, { state: 'error', msg: (e as Error).message });
+    }
+  };
+  const sendAll = async () => { for (const it of items) if (it.state === 'ready' || it.state === 'error') await send(it); };
+  const pending = items.filter((i) => i.state === 'ready' || i.state === 'error').length;
+
+  return (
+    <>
+      <PageHead title="Upload">{pending > 0 && <button class="pill" onClick={sendAll}>Upload {pending}</button>}</PageHead>
+      <label class={'drop' + (drag ? ' over' : '')}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); e.dataTransfer && add(e.dataTransfer.files); }}>
+        <I.Plus size={28} />
+        <b>Drop audio files here or tap to choose</b>
+        <span class="muted small">MP3, FLAC, M4A, OGG, WAV… · artist &amp; title are read from the file tags, or from “Artist - Title.mp3”</span>
+        <input type="file" accept="audio/*,.flac,.m4a,.opus" multiple hidden onChange={(e) => { add((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />
+      </label>
+      <datalist id="artists">{known.map((a) => <option value={a.name} />)}</datalist>
+      <div class="uploads">
+        {items.map((it) => {
+          const match = canonical(it.artist);
+          const locked = it.state === 'uploading' || it.state === 'done';
+          return (
+            <div class={'up ' + it.state} key={it.id}>
+              <div class="fields">
+                <input placeholder="Title" value={it.title} disabled={locked} onInput={(e) => patch(it.id, { title: (e.target as HTMLInputElement).value })} />
+                <input placeholder="Artist" list="artists" value={it.artist} disabled={locked} onInput={(e) => patch(it.id, { artist: (e.target as HTMLInputElement).value })} />
+                <input placeholder="Album (optional)" value={it.album} disabled={locked} onInput={(e) => patch(it.id, { album: (e.target as HTMLInputElement).value })} />
+              </div>
+              <div class="small status">
+                {it.state === 'done' ? <span class="ok">✓ Added</span>
+                  : it.state === 'error' ? <span class="err">{it.msg}</span>
+                  : match ? <span class="ok">Existing artist: {match}</span>
+                  : it.artist.trim() ? <span class="muted">New artist “{it.artist.trim()}” will be created</span>
+                  : <span class="muted">Artist will be read from the file</span>}
+                <span class="muted"> · {it.file.name}</span>
+              </div>
+              {it.state === 'uploading' && <div class="bar"><i style={{ width: `${it.progress * 100}%` }} /></div>}
+              <div class="row">
+                {(it.state === 'ready' || it.state === 'error') && <button class="pill small" disabled={!it.title.trim()} onClick={() => send(it)}>{it.state === 'error' ? 'Retry' : 'Upload'}</button>}
+                {it.state !== 'uploading' && <button class="link small" onClick={() => setItems((xs) => xs.filter((x) => x.id !== it.id))}>{it.state === 'done' ? 'Clear' : 'Remove'}</button>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

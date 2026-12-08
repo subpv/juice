@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@jofr/capacitor-media-session": "^4.0.0",
     "@preact/signals": "^2.0.0",
     "preact": "^10.24.0"
   },

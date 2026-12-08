@@ -19,4 +19,5 @@ export const Gear = P('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0
 export const Plus = P('M12 5v14M5 12h14', false);
 export const Down = P('M6 9l6 6 6-6', false);
 export const Dots = P('M12 5h.01M12 12h.01M12 19h.01', false);
+export const Up = P('M12 19V5M5 12l7-7 7 7', false);
 export const Trash = P('M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6', false);

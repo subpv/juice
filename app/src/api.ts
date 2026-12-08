@@ -1,4 +1,4 @@
-import type { Playlist, Track } from './types';
+import type { Playlist, Track, UploadMeta } from './types';
 import { demoPlaylists, demoTracks } from './demo';
 
 export interface Backend {
@@ -6,12 +6,14 @@ export interface Backend {
   listPlaylists(): Promise<Playlist[]>;
   savePlaylist(p: Playlist): Promise<void>;
   deletePlaylist(id: string): Promise<void>;
+  upload(file: File, meta: UploadMeta, onProgress: (frac: number) => void): Promise<Track>;
 }
 
 export interface Session {
   mode: 'demo' | 'server';
   serverUrl: string;
   token: string;
+  user?: string;
 }
 
 const KEY = 'juice.session';
@@ -33,17 +35,17 @@ export class AuthError extends Error {}
 
 const clean = (u: string) => u.trim().replace(/\/+$/, '');
 
-export async function login(serverUrl: string, password: string): Promise<Session> {
+export async function login(serverUrl: string, username: string, password: string): Promise<Session> {
   const base = clean(serverUrl);
   const res = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ username, password }),
   });
-  if (res.status === 401) throw new AuthError('Wrong password');
+  if (res.status === 401) throw new AuthError('Wrong username or password');
   if (!res.ok) throw new Error(`Server answered ${res.status}`);
-  const { token } = await res.json();
-  return { mode: 'server', serverUrl: base, token };
+  const { token, user } = await res.json();
+  return { mode: 'server', serverUrl: base, token, user: user?.name ?? username };
 }
 
 /** Raw track as served by the API (relative paths). */
@@ -75,13 +77,38 @@ export class HttpBackend implements Backend {
     return `${this.s.serverUrl}${path}?token=${encodeURIComponent(this.s.token)}`;
   }
 
-  async listTracks() {
-    const rows: ApiTrack[] = await (await this.req('/api/tracks')).json();
-    return rows.map<Track>((t) => ({
+  private map(t: ApiTrack): Track {
+    return {
       ...t,
       url: this.media(`/api/tracks/${t.id}/stream`),
       cover: t.hasCover === false ? undefined : this.media(`/api/tracks/${t.id}/cover`),
-    }));
+    };
+  }
+  async listTracks() {
+    const rows: ApiTrack[] = await (await this.req('/api/tracks')).json();
+    return rows.map((t) => this.map(t));
+  }
+  upload(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
+    return new Promise<Track>((resolve, reject) => {
+      const fd = new FormData();
+      fd.append('title', meta.title);
+      fd.append('artist', meta.artist);
+      fd.append('album', meta.album);
+      fd.append('file', file, file.name);
+      const x = new XMLHttpRequest();
+      x.open('POST', `${this.s.serverUrl}/api/upload`);
+      x.setRequestHeader('Authorization', `Bearer ${this.s.token}`);
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+      x.onerror = () => reject(new Error('Network error'));
+      x.onload = () => {
+        if (x.status === 401) { this.onUnauthorized(); return reject(new AuthError('Session expired')); }
+        if (x.status === 413) return reject(new Error('File too large for the server/Cloudflare'));
+        if (x.status === 415) return reject(new Error('Not a supported audio file'));
+        if (x.status >= 300) return reject(new Error(`Upload failed (${x.status})`));
+        try { resolve(this.map(JSON.parse(x.responseText))); } catch { reject(new Error('Bad server response')); }
+      };
+      x.send(fd);
+    });
   }
   async listPlaylists(): Promise<Playlist[]> {
     return (await this.req('/api/playlists')).json();
@@ -99,9 +126,21 @@ export class HttpBackend implements Backend {
 
 /** Offline demo: generated tones, playlists kept in localStorage. */
 export class DemoBackend implements Backend {
+  async upload(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
+    const url = URL.createObjectURL(file);
+    const duration = await new Promise<number>((res, rej) => {
+      const a = new Audio(url);
+      a.onloadedmetadata = () => res(isFinite(a.duration) ? a.duration : 0);
+      a.onerror = () => rej(new Error('Not a supported audio file'));
+    });
+    onProgress(1);
+    const t: Track = { id: crypto.randomUUID(), ...meta, artists: [meta.artist], duration, url, uploadedBy: 'you' };
+    demoTracks().push(t);
+    return t;
+  }
   private key = 'juice.demo.playlists';
   async listTracks() {
-    return demoTracks();
+    return [...demoTracks()];
   }
   async listPlaylists() {
     try {

@@ -3,7 +3,7 @@ import {
   AuthError, DemoBackend, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
-import type { Playlist, Repeat, Track, View } from './types';
+import type { Playlist, Repeat, Track, UploadMeta, View } from './types';
 
 export const session = signal<Session | null>(loadSession());
 export const tracks = signal<Track[]>([]);
@@ -48,6 +48,13 @@ export async function refresh() {
   } finally {
     loading.value = false;
   }
+}
+
+export async function uploadTrack(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
+  if (!backend) throw new Error('Not signed in');
+  const t = await backend.upload(file, meta, onProgress);
+  tracks.value = [...tracks.value.filter((x) => x.id !== t.id), t];
+  return t;
 }
 
 export function startSession(s: Session) {

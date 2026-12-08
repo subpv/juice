@@ -1,3 +1,4 @@
+import '@jofr/capacitor-media-session';
 import { render } from 'preact';
 import { App } from './App';
 import './styles.css';

@@ -1,7 +1,9 @@
 export interface Track {
   id: string;
   title: string;
-  artist: string;
+  artist: string; // primary credited artist (display)
+  artists?: string[]; // all credited artists (incl. features)
+  uploadedBy?: string;
   album: string;
   duration: number; // seconds
   year?: number;
@@ -23,5 +25,12 @@ export type View =
   | { name: 'artists' }
   | { name: 'playlists' }
   | { name: 'search' }
+  | { name: 'upload'; artist?: string }
   | { name: 'settings' }
   | { name: 'collection'; kind: 'album' | 'artist' | 'playlist'; key: string };
+
+export interface UploadMeta {
+  title: string;
+  artist: string;
+  album: string;
+}

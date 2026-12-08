@@ -28,7 +28,7 @@ npm run tauri build   # Windows: .exe/.msi · Fedora: .rpm/.AppImage
 
 ## Android (Capacitor)
 
-Needs Android Studio / SDK + JDK 21.
+Needs Android SDK + JDK 21. The `app/android` project is committed; a ready debug APK is in `releases/juice-debug.apk`.
 
 ```bash
 npm run build
@@ -39,5 +39,6 @@ npx cap open android  # run / build APK from Android Studio
 Launcher icons were generated into `app/src-tauri/icons/android/` — copy them into `android/app/src/main/res/`.
 
 ## Features (v0.1)
+Two user accounts, uploading (drag & drop / file picker, shared library), artist profiles that merge spelling variants,
 Songs / Albums / Artists / Playlists / Liked songs / search, queue with shuffle + repeat,
 now-playing screen, OS media controls (lock screen, media keys), login against the server, offline demo mode.

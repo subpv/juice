@@ -1,12 +1,12 @@
 import { useEffect } from 'preact/hooks';
 import { PlayerBar, Sheet } from './components';
 import * as I from './icons';
-import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs } from './views';
+import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { refresh, session, toast, view } from './store';
 
 const NAV = [
   ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
-  ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['settings', 'Settings', I.Gear],
+  ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
 export function App() {
@@ -30,6 +30,7 @@ export function App() {
         {v.name === 'artists' && <Artists />}
         {v.name === 'playlists' && <Playlists />}
         {v.name === 'search' && <SearchView />}
+        {v.name === 'upload' && <Upload />}
         {v.name === 'settings' && <Settings />}
         {v.name === 'collection' && <Collection />}
       </main>
