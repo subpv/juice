@@ -20161,6 +20161,7 @@ import fs2 from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 
 // node_modules/music-metadata/lib/index.js
@@ -20376,6 +20377,10 @@ try {
   db.exec("ALTER TABLE tracks ADD COLUMN sha TEXT");
 } catch {
 }
+for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
+  db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`);
+} catch {
+}
 for (const c of ["device TEXT", "ip TEXT", "seen INTEGER"]) try {
   db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`);
 } catch {
@@ -20463,6 +20468,7 @@ async function indexFile(abs, uploadedBy = null, ov = {}) {
     uploadedBy
   );
   artistMap = null;
+  analyseLater(id);
   return id;
 }
 async function* walk(dir) {
@@ -20503,7 +20509,52 @@ async function rescan() {
     artistMap = null;
   } finally {
     scanning = false;
+    queueUnanalysed();
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get("SELECT COUNT(*) n FROM tracks").n} tracks`);
+  }
+}
+var analyseQueue = /* @__PURE__ */ new Set();
+var analysing = false;
+var noFfmpeg = false;
+function analyseLater(id) {
+  if (!noFfmpeg) {
+    analyseQueue.add(id);
+    void pumpAnalysis();
+  }
+}
+function queueUnanalysed() {
+  for (const r of all("SELECT id FROM tracks WHERE lufs IS NULL AND lufsTried IS NULL")) analyseLater(r.id);
+}
+async function pumpAnalysis() {
+  if (analysing) return;
+  analysing = true;
+  try {
+    while (analyseQueue.size && !noFfmpeg) {
+      const id = analyseQueue.values().next().value;
+      analyseQueue.delete(id);
+      const r = get("SELECT path FROM tracks WHERE id=?", id);
+      if (!r) continue;
+      await new Promise((done) => {
+        execFile(
+          process.env.JUICE_FFMPEG ?? "ffmpeg",
+          ["-nostats", "-hide_banner", "-i", path.join(MUSIC, r.path), "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+          { timeout: 12e4, maxBuffer: 4e6 },
+          (err, _out, stderr) => {
+            if (err?.code === "ENOENT") {
+              noFfmpeg = true;
+              console.log("ffmpeg not found: loudness analysis off");
+              return done();
+            }
+            const m = [...String(stderr).matchAll(/\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS/g)].pop();
+            if (m && Number.isFinite(Number(m[1]))) run("UPDATE tracks SET lufs=?,lufsTried=1 WHERE id=?", Number(m[1]), id);
+            else run("UPDATE tracks SET lufsTried=1 WHERE id=?", id);
+            done();
+          }
+        );
+      });
+    }
+  } finally {
+    analysing = false;
   }
 }
 var json = (res, code, body) => {
@@ -20577,6 +20628,8 @@ var trackJson = (r) => ({
   hasCover: !!r.hasCover,
   uploadedBy: r.uploadedBy ?? "library",
   added: r.mtime ?? 0,
+  lufs: r.lufs ?? void 0,
+  // integrated loudness; apps use it to even out volume between songs
   rev: r.edited > 1 ? r.edited : void 0
   // changes when tags/cover were edited → apps refetch the cover
 });

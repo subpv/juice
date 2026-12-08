@@ -15,6 +15,7 @@ export interface Track {
   discNo?: number;
   cover?: string; // absolute URL or data URL
   url: string; // absolute streaming URL
+  lufs?: number; // measured loudness, used for volume normalisation
   rev?: number; // set once tags/cover were edited
 }
 

@@ -14,6 +14,7 @@ RUN cd server && npm run build
 
 FROM node:22-alpine
 ENV NODE_ENV=production JUICE_APK_DIR=/app/apk JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
+RUN apk add --no-cache ffmpeg   # loudness analysis (volume normalisation); Juice still works without it
 WORKDIR /app
 COPY --from=build /src/server/dist/server.mjs server.mjs
 COPY --from=build /src/app/dist web

@@ -12,6 +12,7 @@ import { checkForUpdate } from './update';
 import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
+import { crossfadeSecs } from './store';
 import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
@@ -277,6 +278,21 @@ export function Settings() {
             }}>{upd.value === '…' ? 'Checking…' : 'Check for updates'}</button>
           )}
           <button class="pill danger" onClick={logout}>Sign out</button>
+        </div>
+      </div>
+      <div class="panel">
+        <b>Playback</b>
+        <div class="setrow">
+          <div><span>Even out volume</span><span class="muted small">Quiets very loud songs so you don’t have to touch the volume.</span></div>
+          <button class={'switch' + (player.normalize.value ? ' on' : '')} role="switch" aria-checked={player.normalize.value} aria-label="Even out volume" onClick={() => (player.normalize.value = !player.normalize.value)}><i /></button>
+        </div>
+        <div class="setcol">
+          <span>Crossfade</span>
+          <div class="chips">
+            {([[0, 'Off'], [3, '3 s'], [6, '6 s'], [10, '10 s']] as const).map(([n, label]) => (
+              <button class={'chip' + (crossfadeSecs.value === n ? ' on' : '')} onClick={() => (crossfadeSecs.value = n)}>{label}</button>
+            ))}
+          </div>
         </div>
       </div>
       {offlineSupported && (

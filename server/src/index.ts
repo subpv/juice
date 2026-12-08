@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import Busboy from 'busboy';
 import { parseFile, selectCover } from 'music-metadata';
@@ -62,6 +63,7 @@ CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEX
 `);
 
 try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
+for (const c of ['lufs REAL', 'lufsTried INTEGER']) try { db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`); } catch { /* column exists */ }
 for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
 
 type Row = Record<string, any>;
@@ -140,6 +142,7 @@ async function indexFile(abs: string, uploadedBy: string | null = null, ov: Over
     x.year ?? null, x.date ?? null, x.genre ?? null, x.trackNo ?? null, x.discNo ?? null, x.duration, x.hasCover, uploadedBy,
   );
   artistMap = null;
+  analyseLater(id);
   return id;
 }
 
@@ -174,8 +177,38 @@ async function rescan() {
     artistMap = null;
   } finally {
     scanning = false;
+    queueUnanalysed();
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get('SELECT COUNT(*) n FROM tracks')!.n} tracks`);
   }
+}
+
+// ---- loudness analysis (volume normalisation) ---------------------------------------------
+// Measured with ffmpeg's EBU R128 filter in the background, one song at a time. Without ffmpeg Juice simply plays everything as is.
+const analyseQueue = new Set<string>();
+let analysing = false, noFfmpeg = false;
+function analyseLater(id: string) { if (!noFfmpeg) { analyseQueue.add(id); void pumpAnalysis(); } }
+function queueUnanalysed() { for (const r of all('SELECT id FROM tracks WHERE lufs IS NULL AND lufsTried IS NULL')) analyseLater(r.id); }
+async function pumpAnalysis() {
+  if (analysing) return;
+  analysing = true;
+  try {
+    while (analyseQueue.size && !noFfmpeg) {
+      const id = analyseQueue.values().next().value as string;
+      analyseQueue.delete(id);
+      const r = get('SELECT path FROM tracks WHERE id=?', id);
+      if (!r) continue;
+      await new Promise<void>((done) => {
+        execFile(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'],
+          { timeout: 120000, maxBuffer: 4e6 }, (err, _out, stderr) => {
+            if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') { noFfmpeg = true; console.log('ffmpeg not found: loudness analysis off'); return done(); }
+            const m = [...String(stderr).matchAll(/\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS/g)].pop();
+            if (m && Number.isFinite(Number(m[1]))) run('UPDATE tracks SET lufs=?,lufsTried=1 WHERE id=?', Number(m[1]), id);
+            else run('UPDATE tracks SET lufsTried=1 WHERE id=?', id); // silent / unreadable: don't retry forever
+            done();
+          });
+      });
+    }
+  } finally { analysing = false; }
 }
 
 // ---- http helpers -----------------------------------------------------------
@@ -230,6 +263,7 @@ const trackJson = (r: Row) => ({
   id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
   album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
   discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library', added: r.mtime ?? 0,
+  lufs: r.lufs ?? undefined, // integrated loudness; apps use it to even out volume between songs
   rev: r.edited > 1 ? r.edited : undefined, // changes when tags/cover were edited → apps refetch the cover
 });
 

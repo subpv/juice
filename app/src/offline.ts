@@ -114,4 +114,4 @@ export async function removeAllDownloads() {
   downloaded.value = {}; saveIndex();
 }
 
-export const fmtBytes = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+export const fmtBytes = (n: number) => (!n ? "0 MB" : n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);

@@ -163,9 +163,14 @@ export function toggleLike(trackId: string) {
   });
 }
 
+export const TARGET_LUFS = -16;
+export const crossfadeSecs = signal(Number(localStorage.getItem('juice.crossfade') ?? 0)); // 0 = off
+effect(() => localStorage.setItem('juice.crossfade', String(crossfadeSecs.value)));
+
 // ---- player ---------------------------------------------------------------
 class Player {
   audio = new Audio();
+  normalize = signal(localStorage.getItem('juice.normalize') !== '0');
   queue = signal<Track[]>([]);
   index = signal(-1);
   playing = signal(false);
@@ -184,10 +189,33 @@ class Player {
   private counted = '';
 
   constructor() {
-    const a = this.audio;
-    a.preload = 'auto';
-    a.volume = this.volume.value;
+    this.audio.preload = 'auto';
+    this.bind(this.audio);
+    effect(() => {
+      this.volume.value; this.normalize.value; this.current.value;
+      if (!this.fading) this.audio.volume = this.level(this.current.value);
+    });
+    effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
+    effect(() => this.syncMediaSession());
+    this.bindMediaKeys();
+    // remember what was playing so the app comes back where you left off
+    effect(() => { this.queue.value; this.index.value; this.persist(); });
+    document.addEventListener('visibilitychange', () => document.hidden && this.persist());
+  }
+
+  /** Output level of a track: your volume, lowered for loud masters (loudness normalisation). The element can only be turned down, never up. */
+  private level(t: Track | null | undefined) {
+    let g = 1;
+    if (this.normalize.value && t?.lufs != null && isFinite(t.lufs)) g = Math.min(1, 10 ** ((TARGET_LUFS - t.lufs) / 20));
+    return Math.max(0, Math.min(1, this.volume.value * g));
+  }
+
+  /** Hook all events of one <audio> element. Handlers ignore it once it is no longer the active element (crossfade). */
+  private bind(a: HTMLAudioElement) {
+    const live = () => a === this.audio;
+    let lastSave = 0;
     a.addEventListener('timeupdate', () => {
+      if (!live()) return;
       // count a play once ~30 s (or most of a short track) were actually listened to – seeking doesn't count
       const dt = a.currentTime - this.lastT;
       this.lastT = a.currentTime;
@@ -202,30 +230,63 @@ class Player {
         const n = this.queue.value[this.index.value + 1];
         if (n && this.preFor !== n.id && !isDownloaded(n.id)) { this.preFor = n.id; this.pre.preload = 'auto'; this.pre.src = n.url; }
       }
+      this.maybeCrossfade(a);
+      if (Date.now() - lastSave > 5000) { lastSave = Date.now(); this.persist(); }
     });
-    a.addEventListener('waiting', () => (this.buffering.value = true));
-    for (const ev of ['playing', 'canplay', 'pause', 'error', 'emptied']) a.addEventListener(ev, () => (this.buffering.value = false));
-    a.addEventListener('durationchange', () => (this.duration.value = isFinite(a.duration) ? a.duration : 0));
-    a.addEventListener('play', () => (this.playing.value = true));
+    a.addEventListener('waiting', () => live() && (this.buffering.value = true));
+    for (const ev of ['playing', 'canplay', 'pause', 'error', 'emptied']) a.addEventListener(ev, () => live() && (this.buffering.value = false));
+    a.addEventListener('durationchange', () => { if (!live()) return; this.duration.value = isFinite(a.duration) ? a.duration : 0; this.pushPosition(); });
+    a.addEventListener('seeked', () => live() && this.pushPosition());
+    a.addEventListener('play', () => live() && (this.playing.value = true));
     // A pause is always respected (you, a headset, or another app such as YouTube taking over the sound).
-    a.addEventListener('pause', () => (this.playing.value = false));
-    a.addEventListener('ended', () => this.next(true));
+    a.addEventListener('pause', () => { if (!live()) return; this.playing.value = false; this.persist(); });
+    a.addEventListener('ended', () => live() && this.next(true));
     a.addEventListener('error', () => {
+      if (!live()) return;
       showToast('Cannot play this file');
       this.next(true);
     });
-    effect(() => {
-      a.volume = this.volume.value;
-      localStorage.setItem('juice.volume', String(this.volume.value));
-    });
-    effect(() => this.syncMediaSession());
-    this.bindMediaKeys();
-    // remember what was playing so the app comes back where you left off
-    let lastSave = 0;
-    a.addEventListener('timeupdate', () => { if (Date.now() - lastSave > 5000) { lastSave = Date.now(); this.persist(); } });
-    a.addEventListener('pause', () => this.persist());
-    effect(() => { this.queue.value; this.index.value; this.persist(); });
-    document.addEventListener('visibilitychange', () => document.hidden && this.persist());
+  }
+
+  // ---- crossfade (off by default): the next song fades in on a second <audio> while this one fades out ----
+  private fading = false;
+  private maybeCrossfade(a: HTMLAudioElement) {
+    const x = crossfadeSecs.value;
+    if (!x || this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration) || a.duration < x * 3) return;
+    if (a.duration - a.currentTime > x) return;
+    const q = this.queue.value;
+    let n = this.index.value + 1;
+    if (n >= q.length) { if (this.repeat.value === 'all') n = 0; else return; }
+    const next = q[n];
+    if (!next || (!online.value && !isDownloaded(next.id))) return;
+    this.fading = true;
+    const out = this.audio;
+    const inc = new Audio();
+    inc.preload = 'auto';
+    inc.volume = 0;
+    const go = (src: string) => {
+      inc.src = src;
+      inc.play().then(() => {
+        // hand over: the new element becomes the player, the old one fades away
+        const curT = this.current.value;
+        this.audio = inc; this.bind(inc); this.duration.value = isFinite(inc.duration) ? inc.duration : 0;
+        this.index.value = n; this.position.value = 0; this.listened = 0; this.lastT = 0; this.counted = '';
+        this.loadTok++;
+        const nextT = this.current.value;
+        const t0 = performance.now(), ms = Math.max(1000, x * 1000);
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / ms);
+          inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
+          out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
+          if (k < 1) return void setTimeout(step, 50);
+          out.pause(); out.removeAttribute('src'); out.load();
+          this.fading = false;
+          inc.volume = this.level(this.current.value);
+        };
+        step();
+      }).catch(() => { this.fading = false; });
+    };
+    if (isDownloaded(next.id)) localUrl(next.id).then((u) => go(u ?? next.url)); else go(next.url);
   }
   private persist() {
     const q = this.queue.value;
@@ -406,8 +467,6 @@ class Player {
       MediaSession.setPlaybackState({ playbackState: state as 'playing' | 'paused' | 'none' }).catch(() => {});
       this.pushPosition();
     });
-    this.audio.addEventListener('durationchange', () => this.pushPosition());
-    this.audio.addEventListener('seeked', () => this.pushPosition());
   }
 }
 export const player = new Player();
