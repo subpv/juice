@@ -49,7 +49,7 @@ view.subscribe((v) => {
   Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none' });
   document.body.appendChild(g);
   g.scrollTop = main.scrollTop;
-  const an = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 28}%) scale(.96)`, opacity: 0 }], { duration: 340, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
+  const an = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 28}%) scale(.96)`, opacity: 0 }], { duration: 210, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
   an.onfinish = an.oncancel = () => g.remove();
 });
 
