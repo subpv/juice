@@ -81,10 +81,10 @@ export function Home() {
   for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, on: p.id === nowSrc, go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
   return (
     <>
-      <header class="pagehead homehead"><div class="grow" /><GearBtn /></header>
       <div class="homeactions">
         <button class="pill" onClick={() => { player.shuffle.value = true; player.playList(all, Math.floor(Math.random() * all.length)); }}><I.Shuffle size={18} /> Shuffle all</button>
         <button class="pill ghost" onClick={() => { mix = makeMix(); player.shuffle.value = false; player.playList(mix, 0); }}><I.Play size={18} /> Play your mix</button>
+      <div class="grow" /><GearBtn />
       </div>
       {quick.length > 0 && (
         <div class="quick">

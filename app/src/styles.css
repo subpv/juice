@@ -404,7 +404,7 @@ img{-webkit-user-drag:none;user-drag:none}
 .devrow .chip-this{color:var(--accent,#1ed760);font-weight:600}
 
 /* Home */
-.homeactions{display:flex;gap:10px;flex-wrap:wrap;margin:2px 0 18px}
+.homeactions{display:flex;gap:10px;align-items:center;margin:2px 0 18px}.homeactions .pill{white-space:nowrap}
 .gearbtn{display:none}
 @media (max-width:800px){.gearbtn{display:grid;place-items:center}}
 .quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:22px}
