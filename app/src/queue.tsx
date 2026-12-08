@@ -92,7 +92,6 @@ export function QueuePanel() {
           <h2>Queue</h2>
           <span class="muted small">{upcoming.length ? `${upcoming.length} next · ${fmt(total)}` : 'nothing queued'}</span>
           <div class="grow" />
-          {upcoming.length > 0 && <button class="link small" onClick={() => player.clearUpcoming()}>Clear</button>}
           <button class="icon" aria-label="Close queue" onClick={close}><I.Down size={26} /></button>
         </header>
 
