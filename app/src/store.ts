@@ -1,6 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import {
-  AuthError, DemoBackend, HttpBackend, loadSession, saveSession,
+  AuthError, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
 import type { Playlist, Repeat, Track, UploadMeta, View } from './types';
@@ -38,7 +38,7 @@ export function logout() {
 export async function refresh() {
   const s = session.value;
   if (!s) return;
-  backend = s.mode === 'demo' ? new DemoBackend() : new HttpBackend(s, logout);
+  backend = new HttpBackend(s, logout);
   loading.value = true;
   error.value = '';
   try {

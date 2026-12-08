@@ -1,5 +1,4 @@
 import type { Playlist, Track, UploadMeta } from './types';
-import { demoPlaylists, demoTracks } from './demo';
 
 export interface Backend {
   listTracks(): Promise<Track[]>;
@@ -10,7 +9,7 @@ export interface Backend {
 }
 
 export interface Session {
-  mode: 'demo' | 'server';
+  mode: 'server';
   serverUrl: string;
   token: string;
   user?: string;
@@ -24,7 +23,8 @@ export const DEFAULT_SERVER =
 
 export function loadSession(): Session | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    return s?.mode === 'server' && s.token ? s : null; // ignore leftovers from the removed demo mode
   } catch {
     return null;
   }
@@ -139,45 +139,5 @@ export class HttpBackend implements Backend {
   }
   async deletePlaylist(id: string) {
     await this.req(`/api/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  }
-}
-
-/** Offline demo: generated tones, playlists kept in localStorage. */
-export class DemoBackend implements Backend {
-  async upload(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
-    const url = URL.createObjectURL(file);
-    const duration = await new Promise<number>((res, rej) => {
-      const a = new Audio(url);
-      a.onloadedmetadata = () => res(isFinite(a.duration) ? a.duration : 0);
-      a.onerror = () => rej(new Error('Not a supported audio file'));
-    });
-    onProgress(1);
-    const t: Track = { id: crypto.randomUUID(), ...meta, artists: [meta.artist], duration, url, uploadedBy: 'you' };
-    demoTracks().push(t);
-    return t;
-  }
-  private key = 'juice.demo.playlists';
-  async listTracks() {
-    return [...demoTracks()];
-  }
-  async listPlaylists() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(this.key) ?? 'null');
-      if (saved) return saved as Playlist[];
-    } catch {}
-    return demoPlaylists();
-  }
-  private async write(all: Playlist[]) {
-    localStorage.setItem(this.key, JSON.stringify(all));
-  }
-  async savePlaylist(p: Playlist) {
-    const all = await this.listPlaylists();
-    const i = all.findIndex((x) => x.id === p.id);
-    if (i >= 0) all[i] = p;
-    else all.push(p);
-    await this.write(all);
-  }
-  async deletePlaylist(id: string) {
-    await this.write((await this.listPlaylists()).filter((p) => p.id !== id));
   }
 }

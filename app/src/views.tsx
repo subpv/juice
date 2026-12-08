@@ -146,13 +146,12 @@ export function Settings() {
     <>
       <PageHead title="Settings" />
       <div class="panel">
-        <div><span class="muted">Mode</span> {s.mode === 'demo' ? 'Demo (offline)' : 'Server'}</div>
-        {s.mode === 'server' && <div><span class="muted">Server</span> {s.serverUrl}</div>}
+        <div><span class="muted">Server</span> {s.serverUrl}</div>
         {s.user && <div><span class="muted">User</span> {s.user}</div>}
         <div><span class="muted">Library</span> {tracks.value.length} songs · {liked.value.size} liked</div>
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
-          <button class="pill danger" onClick={logout}>{s.mode === 'demo' ? 'Leave demo' : 'Sign out'}</button>
+          <button class="pill danger" onClick={logout}>Sign out</button>
         </div>
       </div>
       <p class="muted small">Juice 0.1.0</p>
@@ -183,7 +182,6 @@ export function Login() {
         <button class="pill big" disabled={busy.value}>{busy.value ? 'Please wait…' : signup.value ? 'Create account' : 'Sign in'}</button>
       </form>
       <button class="link" onClick={() => { signup.value = !signup.value; loginErr.value = ''; }}>{signup.value ? 'I already have an account' : 'Create account with invite code'}</button>
-      <button class="link" onClick={() => startSession({ mode: 'demo', serverUrl: '', token: '' })}>Try demo mode</button>
     </div>
   );
 }
@@ -233,7 +231,7 @@ export function Upload() {
       artists[0] = artist;
       await uploadTrack(it.file, {
         title: it.title.trim(), artist, artists, producers: it.producers, album: it.album.trim() || 'Singles',
-        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, cover: it.cover,
+        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo,
       }, (f) => patch(it.id, { progress: f }));
       patch(it.id, { state: 'done', progress: 1, artist });
     } catch (e) {

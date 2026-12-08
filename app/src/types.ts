@@ -43,5 +43,4 @@ export interface UploadMeta {
   genre?: string;
   trackNo?: number;
   discNo?: number;
-  cover?: string; // local preview URL (demo mode only)
 }
