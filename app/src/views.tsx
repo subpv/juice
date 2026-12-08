@@ -9,6 +9,7 @@ import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
 import { checkForUpdate } from './update';
+import { askConfirm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
@@ -104,7 +105,7 @@ export function Playlists() {
   return (
     <>
       <PageHead title="Playlists">
-        <button class="pill" onClick={() => { const n = prompt('Playlist name'); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
+        <button class="pill" onClick={async () => { const n = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' }); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
       </PageHead>
       <div class="grid">
         {playlists.value.map((p) => (
@@ -159,8 +160,8 @@ export function Collection() {
       </section>
       {pl && pl.id !== 'liked' && (
         <p class="small">
-          <button class="link" onClick={() => { const n = prompt('Rename playlist', pl!.name); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
-          <button class="link danger" onClick={() => { if (confirm(`Delete “${pl!.name}”?`)) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
+          <button class="link" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
+          <button class="link danger" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
       )}
       {v.kind === 'artist' && (

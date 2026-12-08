@@ -7,6 +7,7 @@ import * as I from './icons';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
+import { Dialog, cancelDialog } from './dialog';
 import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
 
 const NAV = [
@@ -45,6 +46,7 @@ export function App() {
       const { App: Cap } = await import('@capacitor/app');
       h = await Cap.addListener('backButton', () => {
         const v = view.value;
+        if (cancelDialog()) return;
         if (sheetTrack.value) sheetTrack.value = null;
         else if (queueOpen.value) queueOpen.value = false;
         else if (feedbackOpen.value) feedbackOpen.value = false;
@@ -156,6 +158,7 @@ export function App() {
       <Sheet />
       {queueOpen.value && <QueuePanel />}
       <FeedbackSheet />
+      <Dialog />
       {toast.value && <div class="toast">{toast.value}</div>}
     </div>
   );

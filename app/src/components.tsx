@@ -9,6 +9,7 @@ import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt } from './util';
+import { askText } from './dialog';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
@@ -34,9 +35,10 @@ export function Sheet() {
         {playlists.value.filter((p) => p.id !== 'liked').map((p) => (
           <button class="row-btn" onClick={() => { addToPlaylist(p.id, t.id); close(); }}>{p.name}</button>
         ))}
-        <button class="row-btn accent" onClick={() => {
-          const name = prompt('Playlist name');
-          if (name) { const p = createPlaylist(name, [t.id]); close(); view.value = { name: 'collection', kind: 'playlist', key: p.id }; }
+        <button class="row-btn accent" onClick={async () => {
+          close();
+          const name = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' });
+          if (name) { const p = createPlaylist(name, [t.id]); showToast(`Added to “${name}”`); view.value = { name: 'collection', kind: 'playlist', key: p.id }; }
         }}><I.Plus size={18} /> New playlist</button>
       </div>
     </div>
