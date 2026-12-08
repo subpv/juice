@@ -34,6 +34,9 @@ export function saveSession(s: Session | null) {
   else localStorage.removeItem(KEY);
 }
 
+const CHUNK_FROM = 40 * 1024 * 1024; // above this size: chunked
+const CHUNK = 8 * 1024 * 1024;
+
 export class AuthError extends Error {}
 
 const clean = (u: string) => u.trim().replace(/\/+$/, '');
@@ -103,7 +106,65 @@ export class HttpBackend implements Backend {
     const rows: ApiTrack[] = await (await this.req('/api/tracks')).json();
     return rows.map((t) => this.map(t));
   }
-  upload(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
+  upload(file: File, meta: UploadMeta, onProgress: (f: number) => void): Promise<Track> {
+    return file.size > CHUNK_FROM ? this.uploadChunked(file, meta, onProgress) : this.uploadSingle(file, meta, onProgress);
+  }
+  private fields(meta: UploadMeta) {
+    const f: Record<string, string> = { title: meta.title, artist: meta.artist, album: meta.album };
+    if (meta.artists?.length) f.artists = JSON.stringify(meta.artists);
+    if (meta.producers?.length) f.producers = JSON.stringify(meta.producers);
+    for (const k of ['year', 'date', 'genre', 'trackNo', 'discNo'] as const) if (meta[k] != null) f[k] = String(meta[k]);
+    return f;
+  }
+  /** Big files go up in small pieces (Cloudflare refuses requests over 100 MB) and resume after a dropped connection. */
+  private async uploadChunked(file: File, meta: UploadMeta, onProgress: (f: number) => void): Promise<Track> {
+    const base = `${this.s.serverUrl}/api/upload`;
+    const call = async (url: string, init: RequestInit) => {
+      const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${this.s.token}`, ...(init.headers ?? {}) } });
+      if (r.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
+      return r;
+    };
+    const failMsg = async (r: Response) => {
+      let d: any = {}; try { d = await r.clone().json(); } catch {}
+      if (r.status === 409 && d.error === 'duplicate') return `Already in your library${d.title ? `: ${d.title}${d.artist ? ' – ' + d.artist : ''}` : ''}`;
+      if (r.status === 415) return 'Not a supported audio file';
+      if (r.status === 413) return 'File too large for the server';
+      return `Upload failed (${r.status})`;
+    };
+    const init = await call(`${base}/init`, { method: 'POST', body: JSON.stringify({ filename: file.name, size: file.size }) });
+    if (!init.ok) throw new Error(await failMsg(init));
+    const { id } = await init.json();
+    let offset = 0, fails = 0;
+    while (offset < file.size) {
+      const end = Math.min(offset + CHUNK, file.size);
+      try {
+        const sent = offset;
+        const r = await new Promise<{ status: number; received?: number }>((ok, bad) => {
+          const x = new XMLHttpRequest();
+          x.open('PUT', `${base}/${id}?offset=${sent}`);
+          x.setRequestHeader('Authorization', `Bearer ${this.s.token}`);
+          x.upload.onprogress = (e) => onProgress(Math.min(0.99, (sent + e.loaded) / file.size));
+          x.onerror = x.ontimeout = () => bad(new Error('network'));
+          x.onload = () => { let d: any = {}; try { d = JSON.parse(x.responseText); } catch {} ok({ status: x.status, received: d.received }); };
+          x.send(file.slice(sent, end));
+        });
+        if (r.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
+        if (r.status === 200) { offset = end; fails = 0; continue; }
+        if (r.status === 409 && typeof r.received === 'number') { offset = r.received; continue; }
+        throw new Error(`chunk ${r.status}`);
+      } catch (e) {
+        if (e instanceof AuthError) throw e;
+        if (++fails > 6) throw new Error('Connection lost while uploading');
+        await new Promise((ok) => setTimeout(ok, Math.min(8000, 700 * 2 ** fails)));
+        try { const q = await call(`${base}/${id}`, { method: 'GET' }); if (q.ok) offset = (await q.json()).received; } catch { /* retry */ }
+      }
+    }
+    onProgress(1);
+    const fin = await call(`${base}/${id}/finish`, { method: 'POST', body: JSON.stringify(this.fields(meta)) });
+    if (!fin.ok) throw new Error(await failMsg(fin));
+    return this.map(await fin.json());
+  }
+  private uploadSingle(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
     return new Promise<Track>((resolve, reject) => {
       const fd = new FormData();
       fd.append('title', meta.title);

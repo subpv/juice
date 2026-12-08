@@ -306,6 +306,33 @@ async function findDuplicate(tmp: string, digest: string, x: { title: string; ar
     artistKey(r.artist) === key && artistKey(r.title) === tk && Math.abs((r.duration ?? 0) - x.duration) <= 3);
 }
 
+/** Shared by single-request and chunked uploads: read tags, reject duplicates, file it away, index it. */
+async function finalize(res: Res, user: string, tmp: string, ext: string, filename: string, fields: Record<string, string>, digest: string) {
+    const list = (k: string) => { try { const v = JSON.parse(fields[k] ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+    const num = (k: string) => (fields[k] && Number.isFinite(Number(fields[k])) ? Number(fields[k]) : undefined);
+    const ov: Overrides = {
+      title: fields.title?.trim() || undefined, artist: fields.artist?.trim() || undefined, artists: list('artists'),
+      producers: list('producers'), album: fields.album?.trim() || undefined, year: num('year'), date: fields.date || undefined,
+      genre: fields.genre || undefined, trackNo: num('trackNo'), discNo: num('discNo'),
+    };
+    let x;
+    try { x = await readMeta(tmp, ov, filename); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
+    const dup = fields.force === '1' ? undefined : await findDuplicate(tmp, digest, x);
+    if (dup) { await fsp.rm(tmp, { force: true }); return json(res, 409, { error: 'duplicate', title: dup.title, artist: dup.artist }); }
+    const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
+    await fsp.mkdir(dir, { recursive: true });
+    const nn = x.trackNo ? String(x.trackNo).padStart(2, '0') + ' ' : '';
+    let dest = path.join(dir, `${nn}${safe(x.title)}${ext}`);
+    for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, `${nn}${safe(x.title)} (${i})${ext}`);
+    await fsp.rename(tmp, dest);
+    const id = await indexFile(dest, user, {
+      title: x.title, artist: x.artist, artists: x.artists, producers: x.producers, album: x.album,
+      year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
+    });
+    run('UPDATE tracks SET sha=? WHERE id=?', digest, id);
+    json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
+}
+
 function upload(req: Req, res: Res, user: string) {
   const fields: Record<string, string> = {};
   let tmp = '';
@@ -332,30 +359,7 @@ function upload(req: Req, res: Res, user: string) {
       if (!tmp) return json(res, 415, { error: 'not an audio file' });
       await done;
       if (tooBig) { await fsp.rm(tmp, { force: true }); return json(res, 413, { error: 'too large' }); }
-      const list = (k: string) => { try { const v = JSON.parse(fields[k] ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
-      const num = (k: string) => (fields[k] && Number.isFinite(Number(fields[k])) ? Number(fields[k]) : undefined);
-      const ov: Overrides = {
-        title: fields.title?.trim() || undefined, artist: fields.artist?.trim() || undefined, artists: list('artists'),
-        producers: list('producers'), album: fields.album?.trim() || undefined, year: num('year'), date: fields.date || undefined,
-        genre: fields.genre || undefined, trackNo: num('trackNo'), discNo: num('discNo'),
-      };
-      let x;
-      try { x = await readMeta(tmp, ov, filename); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
-      const digest = sha.digest('hex');
-      const dup = fields.force === '1' ? undefined : await findDuplicate(tmp, digest, x);
-      if (dup) { await fsp.rm(tmp, { force: true }); return json(res, 409, { error: 'duplicate', title: dup.title, artist: dup.artist }); }
-      const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
-      await fsp.mkdir(dir, { recursive: true });
-      const nn = x.trackNo ? String(x.trackNo).padStart(2, '0') + ' ' : '';
-      let dest = path.join(dir, `${nn}${safe(x.title)}${ext}`);
-      for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, `${nn}${safe(x.title)} (${i})${ext}`);
-      await fsp.rename(tmp, dest);
-      const id = await indexFile(dest, user, {
-        title: x.title, artist: x.artist, artists: x.artists, producers: x.producers, album: x.album,
-        year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
-      });
-      run('UPDATE tracks SET sha=? WHERE id=?', digest, id);
-      json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
+      await finalize(res, user, tmp, ext, filename, fields, sha.digest('hex'));
     } catch (e) {
       console.error('upload failed', e);
       if (tmp) await fsp.rm(tmp, { force: true });
@@ -364,6 +368,67 @@ function upload(req: Req, res: Res, user: string) {
   });
   bb.on('error', () => { if (!res.headersSent) json(res, 400, { error: 'bad upload' }); });
   req.pipe(bb);
+}
+
+
+// ---- chunked / resumable upload (Cloudflare caps one request at 100 MB) ----------
+const CHUNKS = new Map<string, { user: string; tmp: string; ext: string; filename: string; size: number; at: number }>();
+setInterval(() => {
+  for (const [id, u] of CHUNKS) if (Date.now() - u.at > 6 * 3600e3) { fsp.rm(u.tmp, { force: true }).catch(() => {}); CHUNKS.delete(id); }
+}, 600e3).unref();
+
+async function chunked(req: Req, res: Res, url: URL, user: string, m: string): Promise<boolean> {
+  const p = url.pathname;
+  if (p === '/api/upload/init' && m === 'POST') {
+    const b = await readJson(req);
+    const filename = String(b.filename ?? '');
+    const ext = path.extname(filename).toLowerCase();
+    if (!AUDIO.has(ext)) { json(res, 415, { error: 'not an audio file' }); return true; }
+    if (Number(b.size) > MAX_UPLOAD) { json(res, 413, { error: 'too large' }); return true; }
+    const id = crypto.randomUUID();
+    const tmp = path.join(MUSIC, '.juice-tmp', id + ext);
+    await fsp.mkdir(path.dirname(tmp), { recursive: true });
+    await fsp.writeFile(tmp, '');
+    CHUNKS.set(id, { user, tmp, ext, filename, size: Number(b.size) || 0, at: Date.now() });
+    json(res, 201, { id });
+    return true;
+  }
+  const mm = p.match(/^\/api\/upload\/([0-9a-f-]{36})(\/finish)?$/);
+  if (!mm) return false;
+  const u = CHUNKS.get(mm[1]);
+  if (!u || u.user !== user) { json(res, 404, { error: 'unknown upload' }); return true; }
+  u.at = Date.now();
+  const have = async () => (await fsp.stat(u.tmp)).size;
+  if (!mm[2] && m === 'GET') { json(res, 200, { received: await have() }); return true; }
+  if (!mm[2] && m === 'PUT') {
+    const offset = Number(url.searchParams.get('offset'));
+    const cur = await have();
+    if (offset !== cur) { json(res, 409, { error: 'offset mismatch', received: cur }); return true; }
+    const out = fs.createWriteStream(u.tmp, { flags: 'a' });
+    try { await new Promise<void>((ok, bad) => { req.pipe(out); out.on('finish', ok); out.on('error', bad); req.on('aborted', () => bad(new Error('aborted'))); }); }
+    catch { out.destroy(); json(res, 400, { error: 'chunk failed', received: await have() }); return true; }
+    const n = await have();
+    if (n > MAX_UPLOAD) { await fsp.rm(u.tmp, { force: true }); CHUNKS.delete(mm[1]); json(res, 413, { error: 'too large' }); return true; }
+    json(res, 200, { received: n });
+    return true;
+  }
+  if (mm[2] && m === 'POST') {
+    const fields = (await readJson(req)) as Record<string, string>;
+    for (const k of Object.keys(fields)) fields[k] = String(fields[k]);
+    if (u.size && (await have()) !== u.size) { json(res, 409, { error: 'incomplete', received: await have() }); return true; }
+    CHUNKS.delete(mm[1]);
+    try {
+      const h = crypto.createHash('sha256');
+      await new Promise<void>((ok, bad) => { const r = fs.createReadStream(u.tmp); r.on('data', (c) => h.update(c)); r.on('end', ok); r.on('error', bad); });
+      await finalize(res, user, u.tmp, u.ext, u.filename, fields, h.digest('hex'));
+    } catch (e) {
+      console.error('chunked finish failed', e);
+      await fsp.rm(u.tmp, { force: true });
+      if (!res.headersSent) json(res, 500, { error: 'upload failed' });
+    }
+    return true;
+  }
+  return false;
 }
 
 // ---- routes -----------------------------------------------------------------
@@ -444,6 +509,7 @@ async function api(req: Req, res: Res, url: URL) {
   }
   if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
   if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
+  if (p.startsWith('/api/upload/') && (await chunked(req, res, url, user, m))) return;
 
   let mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(stream|cover)$/);
   if (mm && m === 'GET') {
