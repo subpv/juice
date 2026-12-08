@@ -309,6 +309,13 @@ export function Settings() {
       )}
       <Devices />
       <div class="panel">
+        <b>Library tools</b>
+        <div class="row">
+          <button class="pill ghost" onClick={() => (view.value = { name: 'dupes' })}>Find duplicate songs</button>
+          <button class="pill ghost" onClick={() => (view.value = { name: 'carpreview' })}>Android Auto preview</button>
+        </div>
+      </div>
+      <div class="panel">
         <b>Help make Juice better</b>
         <span class="muted small">Found a bug or have an idea? It goes straight to the developer.</span>
         <div class="row"><button class="pill" onClick={() => (feedbackOpen.value = true)}><I.Chat size={18} /> Send feedback</button></div>

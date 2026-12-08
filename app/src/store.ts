@@ -182,6 +182,12 @@ export function toggleLike(trackId: string) {
 }
 
 export const TARGET_LUFS = -16;
+export async function deleteTrack(id: string) {
+  const s = session.value;
+  if (!s) return false;
+  const r = await fetch(`${s.serverUrl}/api/tracks/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${s.token}` } });
+  return r.ok;
+}
 export const crossfadeSecs = signal(Number(localStorage.getItem('juice.crossfade') ?? 0)); // 0 = off
 effect(() => localStorage.setItem('juice.crossfade', String(crossfadeSecs.value)));
 
