@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
-  addToPlaylist, createPlaylist, liked, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
+  addToPlaylist, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -84,13 +84,40 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   const cur = player.current.value;
   const likedSet = liked.value;
   const dl = downloaded.value, dling = downloading.value, off = !online.value;
+  // drag a handle to reorder (playlists only)
+  const [drag, setDrag] = useState<{ from: number; to: number; dy: number; h: number } | null>(null);
+  const y0 = useRef(0);
+  const shift = (i: number) => {
+    if (!drag || i === drag.from) return 0;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.h;
+    if (drag.from > drag.to && i < drag.from && i >= drag.to) return drag.h;
+    return 0;
+  };
   if (!list.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="tracks">
       {list.slice(0, limit).map((t, i) => (
-        <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i)}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i)}
           onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}
           {...trackSwipe(t)}>
+          {playlistId && (
+            <button class="icon handle rowhandle" aria-label="Drag to reorder" onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                const row = (e.currentTarget as HTMLElement).closest('.track') as HTMLElement;
+                const nb = (row.nextElementSibling ?? row.previousElementSibling) as HTMLElement | null;
+                const h = nb ? Math.abs(nb.offsetTop - row.offsetTop) : row.offsetHeight;
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                y0.current = e.clientY; buzz(10);
+                setDrag({ from: i, to: i, dy: 0, h });
+              }}
+              onPointerMove={(e) => {
+                if (!drag) return;
+                const dy = e.clientY - y0.current;
+                setDrag({ ...drag, dy, to: Math.max(0, Math.min(Math.min(limit, list.length) - 1, drag.from + Math.round(dy / drag.h))) });
+              }}
+              onPointerUp={() => { if (drag && drag.to !== drag.from) { buzz(15); movePlaylistTrack(playlistId, drag.from, drag.to); } setDrag(null); }}
+              onPointerCancel={() => setDrag(null)}><I.Reorder size={18} /></button>
+          )}
           <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
           <Cover src={t.cover} size={44} />
           <div class="meta">

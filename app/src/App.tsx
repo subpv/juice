@@ -99,29 +99,42 @@ export function App() {
     });
     return sub;
   }, []);
-  // Swipe left/right on a Library page = next/previous tab (Songs · Albums · Artists · Playlists)
+  // Swipe left/right on a Library page = next/previous tab. The page follows your finger, slides away, and the next one slides in.
   useEffect(() => {
-    let s: { x: number; y: number; t: number; row: boolean } | null = null;
+    let s: { x: number; y: number; row: boolean; mode: '' | 'x' | 'n' } | null = null;
+    const main = () => document.querySelector('.main') as HTMLElement | null;
     const down = (e: PointerEvent) => {
       const el = e.target as HTMLElement;
-      const v = view.value;
-      s = e.pointerType === 'mouse' || !LIB.includes(v.name) || e.clientX < 28 || el.closest('input,textarea,.chips,.scrubber,.shelf-row,.sheet,.queue,.nowplaying,.dlg,.dlg-scrim,.scrim')
-        ? null : { x: e.clientX, y: e.clientY, t: Date.now(), row: !!el.closest('.track') };
+      s = e.pointerType === 'mouse' || !LIB.includes(view.value.name) || e.clientX < 28 || el.closest('input,textarea,.chips,.scrubber,.shelf-row,.sheet,.queue,.nowplaying,.dlg,.dlg-scrim,.scrim')
+        ? null : { x: e.clientX, y: e.clientY, row: !!el.closest('.track'), mode: '' };
+    };
+    const move = (e: PointerEvent) => {
+      if (!s || s.mode === 'n') return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.mode) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        s.mode = Math.abs(dx) > Math.abs(dy) * 1.6 && !(s.row && dx > 0) ? 'x' : 'n';
+      }
+      const i = LIB.indexOf(view.value.name), m = main();
+      if (s.mode !== 'x' || !m) return;
+      const blocked = (dx < 0 && i >= LIB.length - 1) || (dx > 0 && i <= 0); // nothing further that way: rubber-band only
+      m.style.transition = 'none';
+      m.style.translate = `${dx * (blocked ? 0.18 : 0.85)}px 0`;
     };
     const up = (e: PointerEvent) => {
-      if (!s) return;
-      const dx = e.clientX - s.x, dy = Math.abs(e.clientY - s.y), row = s.row;
-      s = null;
-      if (Math.abs(dx) < 70 || dy > Math.abs(dx) * 0.55) return;
-      if (row && dx > 0) return; // swipe right on a song = "play next"
-      const i = LIB.indexOf(view.value.name);
-      const n = i + (dx < 0 ? 1 : -1);
-      if (n < 0 || n >= LIB.length) return;
+      const st = s; s = null;
+      const m = main();
+      if (!st || st.mode !== 'x' || !m) return;
+      const dx = e.clientX - st.x;
+      const i = LIB.indexOf(view.value.name), n = i + (dx < 0 ? 1 : -1);
+      if (Math.abs(dx) < 70 || n < 0 || n >= LIB.length) { m.style.transition = 'translate .28s var(--ease)'; m.style.translate = ''; return; }
       buzz(8);
-      view.value = { name: LIB[n] } as never;
+      m.style.transition = 'translate .16s cubic-bezier(.4,0,1,1)';
+      m.style.translate = `${dx < 0 ? -1 : 1}00% 0`.replace('00%', '00%');
+      setTimeout(() => { view.value = { name: LIB[n] } as never; }, 150);
     };
-    addEventListener('pointerdown', down); addEventListener('pointerup', up);
-    return () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); };
+    addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    return () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
   }, []);
   // Swipe in from the left screen edge = back (album / artist / playlist → list)
   useEffect(() => {
@@ -165,7 +178,7 @@ export function App() {
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
-      <main class={'main' + (v.name === 'collection' ? ' push' : '')} style={{ '--dx': `${dir * 36}px` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
+      <main class={'main' + (v.name === 'collection' ? ' push' : '') + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 70}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'home' && <Home />}
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}

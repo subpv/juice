@@ -5,8 +5,6 @@ import * as I from './icons';
 import { home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
 
-const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
-
 /** Distinct albums in the order their tracks appear. */
 function albumsOf(list: Track[], max: number) {
   const seen = new Map<string, Track[]>();
@@ -65,7 +63,7 @@ export function Home() {
   if (!all.length && !loading.value) {
     return (
       <>
-        <header class="pagehead"><h1>{greeting()}</h1><div class="grow" /><GearBtn /></header>
+        <header class="pagehead homehead"><div class="grow" /><GearBtn /></header>
         <div class="empty">
           <h2>Welcome{name ? `, ${name}` : ''}</h2>
           <p class="muted">Add your first songs and they show up here.</p>
@@ -81,7 +79,7 @@ export function Home() {
   for (const p of playlists.value) if (quick.length < 6 && p.id !== 'liked' && p.trackIds.length) quick.push({ label: p.name, go: () => (view.value = { name: 'collection', kind: 'playlist', key: p.id }) });
   return (
     <>
-      <header class="pagehead"><h1>{greeting()}</h1><div class="grow" /><GearBtn /></header>
+      <header class="pagehead homehead"><div class="grow" /><GearBtn /></header>
       <div class="homeactions">
         <button class="pill" onClick={() => { player.shuffle.value = true; player.playList(all, Math.floor(Math.random() * all.length)); }}><I.Shuffle size={18} /> Shuffle all</button>
         <button class="pill ghost" onClick={() => { mix = makeMix(); player.shuffle.value = false; player.playList(mix, 0); }}><I.Play size={18} /> Play your mix</button>

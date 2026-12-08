@@ -321,7 +321,11 @@ img{-webkit-user-drag:none;user-drag:none}
 .nowplaying.closing{animation:none}
 /* switching tabs: content slides in from the side you moved towards */
 .main:not(.push){animation:tabin .3s var(--ease) both}
-@keyframes tabin{from{opacity:0;transform:translateX(var(--dx,0))}to{opacity:1;transform:none}}
+@keyframes tabin{from{translate:var(--dx,0) 0}to{translate:0 0}}
+/* switching tabs: only the slide – no fading or staggered pop-in of the content (that read as blinking) */
+.main.tabswitch{animation:tabin .26s cubic-bezier(.2,.8,.2,1) both}
+.main.tabswitch *{animation:none!important}
+.homehead{justify-content:flex-end;min-height:0;margin-bottom:6px}
 /* cards pop in one after another */
 .card{animation-delay:calc(var(--i,0) * 35ms)}
 /* title/artist swap when the song changes */
@@ -460,3 +464,9 @@ img{-webkit-user-drag:none;user-drag:none}
 
 /* vertical scroll is native; sideways drags belong to our swipe gestures (library tabs, shelves) */
 .main{touch-action:pan-y}
+
+/* reorder handle in playlist rows */
+.track.hasHandle{grid-template-columns:32px 28px 44px 1fr minmax(0,1fr) 28px 44px 28px 28px}
+.track .rowhandle{width:32px;height:44px}
+.track.dragging{background:var(--hover);box-shadow:0 8px 24px #000a;position:relative}
+@media (max-width:800px){.track.hasHandle{grid-template-columns:32px 44px 1fr 28px 28px 28px;gap:8px}}

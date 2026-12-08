@@ -136,6 +136,14 @@ function upsert(p: Playlist) {
   playlists.value = all.some((x) => x.id === p.id) ? all.map((x) => (x.id === p.id ? p : x)) : [...all, p];
   return persist(p);
 }
+export function movePlaylistTrack(id: string, from: number, to: number) {
+  const p = playlists.value.find((x) => x.id === id);
+  if (!p || from === to || from < 0 || to < 0 || from >= p.trackIds.length || to >= p.trackIds.length) return;
+  const ids = [...p.trackIds];
+  const [m] = ids.splice(from, 1);
+  ids.splice(to, 0, m);
+  upsert({ ...p, trackIds: ids });
+}
 export function createPlaylist(name: string, trackIds: string[] = []) {
   const p = { id: crypto.randomUUID(), name: name.trim() || 'New playlist', trackIds };
   upsert(p);
