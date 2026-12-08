@@ -193,7 +193,7 @@ class Player {
     this.bind(this.audio);
     effect(() => {
       this.volume.value; this.normalize.value; this.current.value;
-      if (!this.fading) this.audio.volume = this.level(this.current.value);
+      if (!this.fading && !this.ramping) this.audio.volume = this.level(this.current.value);
     });
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
     effect(() => this.syncMediaSession());
@@ -331,21 +331,59 @@ class Player {
     this.position.value = 0;
     this.listened = 0; this.lastT = 0; this.counted = '';
     const tok = ++this.loadTok;
-    if (isDownloaded(t.id)) {
-      // play the saved copy (works with no connection)
-      localUrl(t.id).then((u) => { if (tok !== this.loadTok) return; this.audio.src = u ?? t.url; this.audio.play().catch(() => {}); });
-      return;
-    }
-    if (!online.value) {
-      // offline and this song isn't downloaded: hop to the next one that is, otherwise say so
-      const n = this.queue.value.findIndex((x, k) => k > i && isDownloaded(x.id));
-      if (n > i) return this.load(n);
-      showToast('Not downloaded – connect to play this');
-      this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
-      return;
-    }
-    this.audio.src = t.url;
-    this.audio.play().catch(() => {});
+    const go = () => {
+      if (tok !== this.loadTok) return;
+      if (isDownloaded(t.id)) {
+        // play the saved copy (works with no connection)
+        localUrl(t.id).then((u) => { if (tok === this.loadTok) this.startPlaying(u ?? t.url, t, tok); });
+        return;
+      }
+      if (!online.value) {
+        // offline and this song isn't downloaded: hop to the next one that is, otherwise say so
+        const n = this.queue.value.findIndex((x, k) => k > i && isDownloaded(x.id));
+        if (n > i) return this.load(n);
+        showToast('Not downloaded – connect to play this');
+        this.ramping = false;
+        this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+        return;
+      }
+      this.startPlaying(t.url, t, tok);
+    };
+    // Cutting a playing song dead (or starting one mid-wave) makes a click: fade the old one out quickly, fade the new one in.
+    const a = this.audio;
+    if (!a.paused && a.src && !this.fading && a.volume > 0.02) {
+      this.ramping = true;
+      const v0 = a.volume, t0 = performance.now();
+      const step = () => {
+        if (tok !== this.loadTok) return;
+        const k = Math.min(1, (performance.now() - t0) / 70);
+        a.volume = v0 * (1 - k);
+        if (k < 1) setTimeout(step, 10); else go();
+      };
+      step();
+    } else go();
+  }
+  /** Silent start, then a ~120 ms fade-in once sound really flows (so slow loading can't bring the click back). */
+  private ramping = false;
+  private startPlaying(src: string, t: Track, tok: number) {
+    const a = this.audio;
+    this.ramping = true;
+    a.volume = 0;
+    a.src = src;
+    const restore = () => { if (tok === this.loadTok) { this.ramping = false; if (!this.fading) a.volume = this.level(this.current.value); } };
+    a.addEventListener('playing', () => {
+      if (tok !== this.loadTok || a !== this.audio) return;
+      const to = this.level(t), t0 = performance.now();
+      const step = () => {
+        if (tok !== this.loadTok || a !== this.audio || this.fading) return;
+        const k = Math.min(1, (performance.now() - t0) / 120);
+        a.volume = to * k;
+        if (k < 1) setTimeout(step, 12); else restore();
+      };
+      step();
+    }, { once: true });
+    setTimeout(restore, 8000); // safety: never stay silent
+    a.play().catch(() => {});
   }
   private loadTok = 0;
   swap(m: Map<string, Track>) {
