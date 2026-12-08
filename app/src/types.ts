@@ -3,6 +3,7 @@ export interface Track {
   title: string;
   artist: string; // primary credited artist (display)
   artists?: string[]; // all credited artists (incl. features)
+  producers?: string[];
   uploadedBy?: string;
   added?: number; // ms timestamp the file arrived
   album: string;
@@ -14,6 +15,7 @@ export interface Track {
   discNo?: number;
   cover?: string; // absolute URL or data URL
   url: string; // absolute streaming URL
+  rev?: number; // set once tags/cover were edited
 }
 
 export interface Playlist {
@@ -33,6 +35,8 @@ export type View =
   | { name: 'upload'; artist?: string }
   | { name: 'settings' }
   | { name: 'collection'; kind: 'album' | 'artist' | 'playlist'; key: string };
+
+export interface Lyrics { text: string; synced: boolean; source: string }
 
 export interface UploadMeta {
   title: string;

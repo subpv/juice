@@ -1,0 +1,196 @@
+import { signal } from '@preact/signals';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Cover } from './components';
+import { account, player, replaceTracks, showToast, view } from './store';
+import type { Lyrics, Track } from './types';
+
+/** Edit tags + cover of one song or a whole album. Changes live in Juice's database; the audio files are left untouched. */
+export const editing = signal<{ kind: 'track' | 'album'; tracks: Track[] } | null>(null);
+export const lyricsEditing = signal<Track | null>(null);
+
+const list = (s: string) => s.split(/[,;]|\s&\s/).map((x) => x.trim()).filter(Boolean);
+
+/** Shrink a picked image to ≤1200px JPEG so uploads stay small and any format works. */
+async function prepareCover(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('Could not read the image'))), 'image/jpeg', 0.9));
+}
+
+export function EditSheet() {
+  const e = editing.value;
+  const [v, setV] = useState<Record<string, string>>({});
+  const [cover, setCover] = useState<{ blob: Blob; url: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!e) return;
+    const t = e.tracks[0];
+    setCover(null);
+    setV(e.kind === 'track'
+      ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', ') }
+      : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '' });
+  }, [e]);
+  if (!e) return null;
+  const close = () => (editing.value = null);
+  const set = (k: string) => (ev: Event) => setV({ ...v, [k]: (ev.target as HTMLInputElement).value });
+  const field = (k: string, label: string, extra: Record<string, unknown> = {}) => (
+    <label>{label}<input value={v[k] ?? ''} onInput={set(k)} autocomplete="off" {...extra} /></label>
+  );
+  const save = async () => {
+    setBusy(true);
+    try {
+      const b = account();
+      const ids = e.tracks.map((t) => t.id);
+      if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album');
+      const fields: Record<string, unknown> = e.kind === 'track'
+        ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? '') }
+        : { album: v.album, artist: v.artist, date: v.date, genre: v.genre };
+      replaceTracks(await b.editTracks(ids, fields));
+      const cv = view.value;
+      if (e.kind === 'album' && cv.name === 'collection' && cv.kind === 'album' && v.album.trim() && cv.key === e.tracks[0].album) view.value = { ...cv, key: v.album.trim() };
+      showToast('Saved');
+      close();
+    } catch (err) { showToast((err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message); }
+    finally { setBusy(false); }
+  };
+  const valid = e.kind === 'track' ? !!v.title?.trim() && !!v.artist?.trim() : !!v.album?.trim() && !!v.artist?.trim();
+  return (
+    <div class="dlg-scrim" onClick={close}>
+      <form class="dlg tall" role="dialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()} onSubmit={(ev) => { ev.preventDefault(); if (valid && !busy) save(); }}>
+        <h3>{e.kind === 'album' ? 'Edit album' : 'Edit song'}</h3>
+        <div class="editcover">
+          {cover ? <img src={cover.url} alt="" /> : <Cover src={e.tracks.find((t) => t.cover)?.cover} size={88} />}
+          <div>
+            <button type="button" class="pill ghost" onClick={() => file.current?.click()}>Change cover</button>
+            {e.kind === 'album' && <span class="muted small">Applies to every song on the album.</span>}
+          </div>
+          <input ref={file} type="file" accept="image/*" hidden onChange={async (ev) => {
+            const f = (ev.target as HTMLInputElement).files?.[0];
+            if (!f) return;
+            try { const blob = await prepareCover(f); setCover({ blob, url: URL.createObjectURL(blob) }); } catch { showToast('That image could not be read'); }
+          }} />
+        </div>
+        <div class="dlg-fields">
+          {e.kind === 'track' ? <>
+            {field('title', 'Title')}
+            {field('artist', 'Artist')}
+            {field('feat', 'Featured artists', { placeholder: 'comma separated' })}
+            {field('album', 'Album')}
+            <div class="two">{field('trackNo', 'Track #', { inputMode: 'numeric' })}{field('discNo', 'Disc #', { inputMode: 'numeric' })}</div>
+            <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
+            {field('producers', 'Producers', { placeholder: 'comma separated' })}
+          </> : <>
+            {field('album', 'Album')}
+            {field('artist', 'Artist')}
+            <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
+          </>}
+        </div>
+        <div class="dlg-actions">
+          <button type="button" class="pill ghost" onClick={close}>Cancel</button>
+          <button type="submit" class="pill" disabled={!valid || busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function LyricsEditor() {
+  const t = lyricsEditing.value;
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!t) return;
+    setText('');
+    account().getLyrics(t.id).then((l) => setText(l?.text ?? ''));
+  }, [t]);
+  if (!t) return null;
+  const close = () => (lyricsEditing.value = null);
+  const save = async () => {
+    setBusy('save');
+    try { await account().saveLyrics(t.id, text); lyricsCache.delete(t.id); showToast(text.trim() ? 'Lyrics saved' : 'Lyrics removed'); close(); }
+    catch (err) { showToast((err as Error).message); } finally { setBusy(''); }
+  };
+  return (
+    <div class="dlg-scrim" onClick={close}>
+      <form class="dlg tall" role="dialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()} onSubmit={(ev) => { ev.preventDefault(); save(); }}>
+        <h3>Lyrics</h3>
+        <p class="muted small">{t.title} – {t.artist}</p>
+        <div class="dlg-fields">
+          <textarea rows={10} value={text} onInput={(ev) => setText((ev.target as HTMLTextAreaElement).value)}
+            placeholder={'Paste the lyrics here.\n\nFor lyrics that follow the song, use timestamps:\n[00:12.50] First line\n[00:17.00] Second line'} />
+        </div>
+        <div class="lyrtools">
+          <button type="button" class="pill ghost" onClick={() => file.current?.click()}>Import .lrc / .txt</button>
+          <button type="button" class="pill ghost" disabled={busy === 'find'} onClick={async () => {
+            setBusy('find');
+            try { const l = await account().lookupLyrics(t.id); setText(l.text); showToast(l.synced ? 'Found synced lyrics' : 'Found lyrics'); }
+            catch (err) { showToast((err as Error).message === 'nothing found online' ? 'Nothing found online for this song' : 'Could not search online'); }
+            finally { setBusy(''); }
+          }}>{busy === 'find' ? 'Searching…' : 'Search online'}</button>
+          <input ref={file} type="file" accept=".lrc,.txt,text/plain" hidden onChange={async (ev) => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) setText((await f.text()).trim()); }} />
+        </div>
+        <p class="muted small">Unreleased songs won’t be found online – paste them here or import an .lrc file. Put a .lrc next to the song on the server and it is picked up automatically.</p>
+        <div class="dlg-actions">
+          <button type="button" class="pill ghost" onClick={close}>Cancel</button>
+          <button type="submit" class="pill" disabled={busy === 'save'}>Save</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ---- lyrics display (Now Playing) ---------------------------------------------------------
+export const lyricsCache = new Map<string, Lyrics | null>();
+export const loadLyrics = async (id: string) => {
+  if (lyricsCache.has(id)) return lyricsCache.get(id)!;
+  const l = await account().getLyrics(id).catch(() => null);
+  lyricsCache.set(id, l);
+  return l;
+};
+export interface LrcLine { t: number; text: string }
+export function parseLrc(text: string): LrcLine[] {
+  const out: LrcLine[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const stamps = [...raw.matchAll(/\[(\d+):(\d{2})(?:[.:](\d+))?\]/g)];
+    if (!stamps.length) continue;
+    const line = raw.replace(/\[[^\]]*\]/g, '').trim();
+    for (const m of stamps) out.push({ t: Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0), text: line });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+export const lyricsOn = signal(false);
+
+export function LyricsPane({ t }: { t: Track }) {
+  const [l, setL] = useState<Lyrics | null | undefined>(undefined);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { setL(undefined); let live = true; loadLyrics(t.id).then((x) => live && setL(x)); return () => { live = false; }; }, [t.id, lyricsEditing.value === null]);
+  const lines = l?.synced ? parseLrc(l.text) : null;
+  let active = -1;
+  if (lines) { const p = player.position.value + 0.25; for (let i = 0; i < lines.length; i++) if (lines[i].t <= p) active = i; else break; }
+  useEffect(() => {
+    const el = box.current?.querySelector('.on') as HTMLElement | null;
+    if (el && box.current) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
+  }, [active]);
+  return (
+    <div class="lyrics" ref={box}>
+      {l === undefined && <p class="muted">Loading…</p>}
+      {l === null && (
+        <div class="nolyrics">
+          <p class="muted">No lyrics for this song yet.</p>
+          <button class="pill ghost" onClick={() => (lyricsEditing.value = t)}>Add lyrics</button>
+        </div>
+      )}
+      {l && lines && lines.map((ln, i) => (
+        <p key={i} class={'lyl' + (i === active ? ' on' : i < active ? ' past' : '')} onClick={() => player.seek(ln.t)}>{ln.text || '♪'}</p>
+      ))}
+      {l && !lines && l.text.split(/\r?\n/).map((ln, i) => <p key={i} class="lyp">{ln || '\u00a0'}</p>)}
+      {l && <button class="link small lyredit" onClick={() => (lyricsEditing.value = t)}>Edit lyrics</button>}
+    </div>
+  );
+}

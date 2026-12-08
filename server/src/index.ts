@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   duration REAL, hasCover INTEGER DEFAULT 0, uploadedBy TEXT, edited INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, kind TEXT, text TEXT, meta TEXT, created INTEGER, issue TEXT);
+CREATE TABLE IF NOT EXISTS lyrics(trackId TEXT PRIMARY KEY, text TEXT, synced INTEGER, source TEXT);
 CREATE TABLE IF NOT EXISTS plays(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, trackId TEXT, at INTEGER);
 CREATE INDEX IF NOT EXISTS plays_user ON plays(user, at);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
@@ -229,6 +230,7 @@ const trackJson = (r: Row) => ({
   id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
   album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
   discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library', added: r.mtime ?? 0,
+  rev: r.edited > 1 ? r.edited : undefined, // changes when tags/cover were edited → apps refetch the cover
 });
 
 function sendFile(req: Req, res: Res, file: string, mime: string, st: fs.Stats) {
@@ -444,6 +446,66 @@ async function chunked(req: Req, res: Res, url: URL, user: string, m: string): P
   return false;
 }
 
+
+// ---- editing tags / covers / lyrics (stored in the database; your audio files are never rewritten) -------------------------
+function editTrack(id: string, b: Record<string, any>) {
+  const cur = get('SELECT * FROM tracks WHERE id=?', id)!;
+  const str = (v: unknown, d: any) => (typeof v === 'string' ? v.trim().slice(0, 200) : d);
+  const num = (v: unknown, d: any) => (v === '' || v === null ? null : Number.isFinite(Number(v)) && v !== undefined ? Math.trunc(Number(v)) : d);
+  const artist = typeof b.artist === 'string' && b.artist.trim() ? canon(b.artist.trim()) : cur.artist;
+  const arts: string[] = Array.isArray(b.artists) ? b.artists.map((a: string) => canon(String(a).trim())).filter(Boolean) : JSON.parse(cur.artists);
+  if (arts[0] !== artist) arts.unshift(artist);
+  const producers = Array.isArray(b.producers) ? b.producers.map((a: string) => String(a).trim()).filter(Boolean) : JSON.parse(cur.producers ?? '[]');
+  const date = typeof b.date === 'string' ? b.date.trim() || null : cur.date;
+  run('UPDATE tracks SET title=?,artist=?,artists=?,producers=?,album=?,genre=?,date=?,year=?,trackNo=?,discNo=?,edited=? WHERE id=?',
+    str(b.title, cur.title) || cur.title, artist, JSON.stringify([...new Set(arts)]), JSON.stringify(producers), str(b.album, cur.album) || cur.album,
+    str(b.genre, cur.genre) || null, date, 'year' in b ? num(b.year, cur.year) : date ? parseInt(date) || cur.year : cur.year,
+    num(b.trackNo, cur.trackNo), num(b.discNo, cur.discNo), Date.now(), id);
+  artistMap = null;
+}
+
+async function setCover(id: string, data: Buffer) {
+  const png = data.subarray(0, 4).toString('hex') === '89504e47';
+  const jpg = data.subarray(0, 3).toString('hex') === 'ffd8ff';
+  if (!png && !jpg) throw new Error('not a PNG or JPEG image');
+  for (const e of ['.jpg', '.png']) await fsp.rm(path.join(DATA, 'covers', id + e), { force: true });
+  await fsp.writeFile(path.join(DATA, 'covers', id + (png ? '.png' : '.jpg')), data);
+  run('UPDATE tracks SET hasCover=1,edited=? WHERE id=?', Date.now(), id);
+}
+async function readBuffer(req: Req, max: number) {
+  const chunks: Buffer[] = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > max) throw new Error('too large'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+
+const isSynced = (t: string) => /^\s*\[\d+:\d{2}(\.\d+)?\]/m.test(t);
+async function findLyrics(id: string) {
+  const row = get('SELECT * FROM lyrics WHERE trackId=?', id);
+  if (row) return { text: row.text as string, synced: !!row.synced, source: row.source as string };
+  const t = get('SELECT path FROM tracks WHERE id=?', id);
+  if (!t) return null;
+  const abs = path.join(MUSIC, t.path);
+  const base = abs.slice(0, abs.length - path.extname(abs).length);
+  for (const e of ['.lrc', '.txt']) {
+    try { const text = (await fsp.readFile(base + e, 'utf8')).trim(); if (text) return { text, synced: isSynced(text), source: 'file' }; } catch { /* none */ }
+  }
+  try {
+    const l = (await parseFile(abs)).common.lyrics?.[0];
+    const text = typeof l === 'string' ? l : (l as any)?.text ?? '';
+    if (text.trim()) return { text: text.trim(), synced: isSynced(text), source: 'tags' };
+  } catch { /* unreadable */ }
+  return null;
+}
+async function lookupLyrics(id: string) {
+  const t = get('SELECT * FROM tracks WHERE id=?', id)!;
+  const q = new URLSearchParams({ artist_name: t.artist, track_name: t.title, album_name: t.album, duration: String(Math.round(t.duration)) });
+  const r = await fetch(`https://lrclib.net/api/get?${q}`, { headers: { 'User-Agent': 'Juice (self-hosted music player)' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return null;
+  const d = (await r.json()) as { syncedLyrics?: string; plainLyrics?: string };
+  const text = (d.syncedLyrics || d.plainLyrics || '').trim();
+  return text ? { text, synced: !!d.syncedLyrics, source: 'lrclib' } : null;
+}
+
 // ---- routes -----------------------------------------------------------------
 async function api(req: Req, res: Res, url: URL) {
   const p = url.pathname;
@@ -578,6 +640,13 @@ async function api(req: Req, res: Res, url: URL) {
     res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
     return res.end(md || 'No feedback yet.\n');
   }
+  if (p === '/api/tracks' && m === 'PATCH') { // same change for many songs at once (album edit)
+    const b = await readJson(req);
+    const ids: string[] = Array.isArray(b.ids) ? b.ids.map(String) : [];
+    const { ids: _i, ...fields } = b;
+    for (const id of ids) if (get('SELECT id FROM tracks WHERE id=?', id)) editTrack(id, fields);
+    return json(res, 200, all(`SELECT * FROM tracks WHERE id IN (${ids.map(() => '?').join(',') || "''"})`, ...ids).map(trackJson));
+  }
   if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
   if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
   if (p.startsWith('/api/upload/') && (await chunked(req, res, url, user, m))) return;
@@ -592,18 +661,43 @@ async function api(req: Req, res: Res, url: URL) {
     catch { return json(res, 404, { error: 'file missing' }); }
   }
 
+  mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(cover|lyrics|lyrics\/lookup)$/);
+  if (mm && ['PUT', 'POST', 'DELETE', 'GET'].includes(m) && !(mm[2] === 'cover' && m === 'GET')) {
+    const id = mm[1];
+    if (!get('SELECT id FROM tracks WHERE id=?', id)) return json(res, 404, { error: 'not found' });
+    if (mm[2] === 'cover' && m === 'PUT') {
+      try {
+        const data = await readBuffer(req, 12 * 1024 * 1024);
+        const ids = url.searchParams.get('album') === '1'
+          ? all('SELECT id FROM tracks WHERE album=? AND artist=?', get('SELECT album FROM tracks WHERE id=?', id)!.album, get('SELECT artist FROM tracks WHERE id=?', id)!.artist).map((r) => r.id as string)
+          : [id];
+        for (const t of ids) await setCover(t, data);
+        return json(res, 200, { ok: true, ids });
+      } catch (e) { return json(res, 400, { error: (e as Error).message }); }
+    }
+    if (mm[2] === 'lyrics' && m === 'GET') { const l = await findLyrics(id); return l ? json(res, 200, l) : json(res, 404, { error: 'no lyrics' }); }
+    if (mm[2] === 'lyrics' && m === 'PUT') {
+      const { text = '' } = await readJson(req);
+      const t = String(text).trim().slice(0, 100000);
+      if (!t) { run('DELETE FROM lyrics WHERE trackId=?', id); return json(res, 200, { ok: true }); }
+      run('INSERT INTO lyrics(trackId,text,synced,source) VALUES(?,?,?,?) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=excluded.synced,source=excluded.source', id, t, isSynced(t) ? 1 : 0, 'user');
+      return json(res, 200, { text: t, synced: isSynced(t), source: 'user' });
+    }
+    if (mm[2] === 'lyrics' && m === 'DELETE') { run('DELETE FROM lyrics WHERE trackId=?', id); return json(res, 200, { ok: true }); }
+    if (mm[2] === 'lyrics/lookup' && m === 'POST') {
+      try {
+        const l = await lookupLyrics(id);
+        if (!l) return json(res, 404, { error: 'nothing found online' });
+        run('INSERT INTO lyrics(trackId,text,synced,source) VALUES(?,?,?,?) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=excluded.synced,source=excluded.source', id, l.text, l.synced ? 1 : 0, l.source);
+        return json(res, 200, l);
+      } catch { return json(res, 502, { error: 'lookup failed' }); }
+    }
+  }
+
   mm = p.match(/^\/api\/tracks\/([0-9a-f]+)$/);
   if (mm && m === 'PATCH') {
     if (!get('SELECT id FROM tracks WHERE id=?', mm[1])) return json(res, 404, { error: 'not found' });
-    const b = await readJson(req);
-    const cur = get('SELECT * FROM tracks WHERE id=?', mm[1])!;
-    const artist = b.artist ? canon(String(b.artist)) : cur.artist;
-    const arts = Array.isArray(b.artists) ? b.artists.map((a: string) => canon(String(a))) : JSON.parse(cur.artists);
-    if (arts[0] !== artist) arts.unshift(artist);
-    run('UPDATE tracks SET title=?,artist=?,artists=?,album=?,genre=?,date=?,year=?,trackNo=?,edited=1 WHERE id=?',
-      b.title ?? cur.title, artist, JSON.stringify([...new Set(arts)]), b.album ?? cur.album, b.genre ?? cur.genre, b.date ?? cur.date,
-      b.date ? parseInt(b.date) || null : cur.year, b.trackNo ?? cur.trackNo, mm[1]);
-    artistMap = null;
+    editTrack(mm[1], await readJson(req));
     return json(res, 200, trackJson(get('SELECT * FROM tracks WHERE id=?', mm[1])!));
   }
   if (mm && m === 'DELETE') {

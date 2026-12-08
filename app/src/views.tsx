@@ -11,6 +11,7 @@ import { readTags } from './tags';
 import { checkForUpdate } from './update';
 import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
+import { editing } from './edit';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
@@ -166,6 +167,9 @@ export function Collection() {
           <button class="link" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}>Rename</button>{' · '}
           <button class="link danger" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
+      )}
+      {v.kind === 'album' && list.length > 0 && (
+        <p class="small"><button class="link" onClick={() => (editing.value = { kind: 'album', tracks: list })}>Edit album &amp; cover</button></p>
       )}
       {v.kind === 'artist' && (
         <button class="link small" onClick={() => (view.value = { name: 'upload', artist: title })}>+ Upload a song for {title}</button>

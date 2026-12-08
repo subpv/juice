@@ -1,4 +1,4 @@
-import type { Playlist, Track, UploadMeta } from './types';
+import type { Lyrics, Playlist, Track, UploadMeta } from './types';
 
 export interface Backend {
   listTracks(): Promise<Track[]>;
@@ -104,6 +104,22 @@ export class HttpBackend implements Backend {
     if (!res.ok) throw new Error(d.error ?? `Server answered ${res.status}`);
     return d;
   }
+  /** Change tags of one or many songs (album edit). Returns the updated songs. */
+  async editTracks(ids: string[], fields: Record<string, unknown>): Promise<Track[]> {
+    const rows: ApiTrack[] = await this.acct('/api/tracks', 'PATCH', { ids, ...fields });
+    return rows.map((t) => this.map(t));
+  }
+  async setCover(id: string, file: Blob, wholeAlbum: boolean) {
+    const res = await fetch(`${this.s.serverUrl}/api/tracks/${id}/cover${wholeAlbum ? '?album=1' : ''}`, { method: 'PUT', headers: { Authorization: `Bearer ${this.s.token}` }, body: file });
+    if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`);
+  }
+  async getLyrics(id: string): Promise<Lyrics | null> {
+    const res = await fetch(`${this.s.serverUrl}/api/tracks/${id}/lyrics`, { headers: { Authorization: `Bearer ${this.s.token}` } });
+    return res.ok ? res.json() : null;
+  }
+  saveLyrics(id: string, text: string) { return this.acct(`/api/tracks/${id}/lyrics`, 'PUT', { text }); }
+  lookupLyrics(id: string): Promise<Lyrics> { return this.acct(`/api/tracks/${id}/lyrics/lookup`, 'POST'); }
   changePassword(current: string, next: string) { return this.acct('/api/auth/password', 'POST', { current, next }); }
   listDevices(): Promise<Device[]> { return this.acct('/api/auth/sessions', 'GET'); }
   signOutDevice(id: string) { return this.acct(`/api/auth/sessions/${id}`, 'DELETE'); }
@@ -118,7 +134,7 @@ export class HttpBackend implements Backend {
     return {
       ...t,
       url: this.media(`/api/tracks/${t.id}/stream`),
-      cover: t.hasCover === false ? undefined : this.media(`/api/tracks/${t.id}/cover`),
+      cover: t.hasCover === false ? undefined : this.media(`/api/tracks/${t.id}/cover`) + (t.rev ? `&v=${t.rev}` : ''),
     };
   }
   async listTracks() {

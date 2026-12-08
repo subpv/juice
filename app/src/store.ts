@@ -78,6 +78,13 @@ function reportPlay(trackId: string) {
     .catch(() => {});
 }
 
+/** After an edit: swap the new versions into the library and the play queue. */
+export function replaceTracks(updated: Track[]) {
+  const m = new Map(updated.map((t) => [t.id, t]));
+  tracks.value = tracks.value.map((t) => m.get(t.id) ?? t);
+  player.swap(m);
+}
+
 export async function uploadTrack(file: File, meta: UploadMeta, onProgress: (f: number) => void) {
   if (!backend) throw new Error('Not signed in');
   const t = await backend.upload(file, meta, onProgress);
@@ -244,6 +251,10 @@ class Player {
     this.listened = 0; this.lastT = 0; this.counted = '';
     this.audio.src = t.url;
     this.audio.play().catch(() => {});
+  }
+  swap(m: Map<string, Track>) {
+    this.queue.value = this.queue.value.map((t) => m.get(t.id) ?? t);
+    this.original = this.original.map((t) => m.get(t.id) ?? t);
   }
   userPause() { this.audio.pause(); }
   toggle() {

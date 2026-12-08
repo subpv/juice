@@ -5,6 +5,7 @@ import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
+import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
@@ -53,6 +54,8 @@ export function App() {
       h = await Cap.addListener('backButton', () => {
         const v = view.value;
         if (cancelDialog()) return;
+        if (editing.value) { editing.value = null; return; }
+        if (lyricsEditing.value) { lyricsEditing.value = null; return; }
         if (sheetTrack.value) sheetTrack.value = null;
         else if (queueOpen.value) queueOpen.value = false;
         else if (feedbackOpen.value) feedbackOpen.value = false;
@@ -174,6 +177,8 @@ export function App() {
       <Sheet />
       {queueOpen.value && <QueuePanel />}
       <FeedbackSheet />
+      <EditSheet />
+      <LyricsEditor />
       <Dialog />
       {toast.value && <div class="toast">{toast.value}</div>}
     </div>

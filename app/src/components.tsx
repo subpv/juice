@@ -10,6 +10,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt } from './util';
 import { askText } from './dialog';
+import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
@@ -31,6 +32,8 @@ export function Sheet() {
         <div class="sheethead" {...grab}><span class="grabber" aria-hidden="true" /><h3>{t.title}</h3></div>
         <button class="row-btn" onClick={() => { player.playNext(t); close(); }}>Play next</button>
         <button class="row-btn" onClick={() => { player.addToQueue(t); close(); }}>Add to queue</button>
+        <button class="row-btn" onClick={() => { close(); editing.value = { kind: 'track', tracks: [t] }; }}>Edit details</button>
+        <button class="row-btn" onClick={() => { close(); lyricsEditing.value = t; }}>Lyrics</button>
         <div class="muted small">Add to playlist</div>
         {playlists.value.filter((p) => p.id !== 'liked').map((p) => (
           <button class="row-btn" onClick={() => { addToPlaylist(p.id, t.id); close(); }}>{p.name}</button>
@@ -305,7 +308,8 @@ export function PlayerBar() {
         <div class={'nowplaying' + (nowClosing.value ? ' closing' : '')} style={{ '--tint': tint.value }}
           onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={dragEnd} onPointerCancel={dragEnd}>
           <button class="icon close" aria-label="Close" onClick={closeNow}><I.Down size={28} /></button>
-          <div class={'npcover' + (player.playing.value ? ' playing' : '')} ref={growFromMini} onDblClick={(e) => {
+          {lyricsOn.value && <LyricsPane t={t} />}
+          <div class={'npcover' + (player.playing.value ? ' playing' : '') + (lyricsOn.value ? ' hidden' : '')} ref={growFromMini} onDblClick={(e) => {
             if (!liked.value.has(t.id)) toggleLike(t.id); else buzz(8);
             const h = document.createElement('div'); h.className = 'burst'; h.textContent = '♥';
             (e.currentTarget as HTMLElement).appendChild(h); setTimeout(() => h.remove(), 700);
@@ -317,6 +321,7 @@ export function PlayerBar() {
           <Seek />
           <Controls big />
           <div class="npactions">
+            <button class={'upnext lyrbtn' + (lyricsOn.value ? ' on' : '')} onClick={() => (lyricsOn.value = !lyricsOn.value)}><I.Chat size={20} /><span>Lyrics</span></button>
             <button class="upnext" onClick={() => (queueOpen.value = true)}>
             <I.Queue size={20} />
             <span>Up next</span>
