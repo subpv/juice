@@ -6,12 +6,23 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/api/auth/login` | body `{username,password}` → `{token,user:{name}}`; `401` if wrong |
-| GET | `/api/tracks` | → `[{id,title,artist,artists[],album,duration,year?,trackNo?,hasCover?,uploadedBy,added}]` |
+| GET | `/api/tracks` | → `[{id,title,artist,artists[],producers[],album,duration,year?,date?,genre?,trackNo?,discNo?,hasCover?,uploadedBy,added,lufs?,rev?}]` (`lufs` = measured loudness, `rev` set once tags/cover were edited) |
 | GET | `/api/tracks/:id/stream` | audio with HTTP **Range** support |
 | GET | `/api/tracks/:id/cover` | image |
 | GET | `/api/playlists` | → `[{id,name,trackIds}]` (`liked` = Liked Songs) |
 | PUT | `/api/playlists/:id` | body `{name,trackIds}` (upsert) |
 | DELETE | `/api/playlists/:id` | |
+| PATCH | `/api/tracks/:id` | edit tags (`title,artist,artists[],producers[],album,genre,date,year,trackNo,discNo`); stored in the DB, the audio file is untouched |
+| PATCH | `/api/tracks` | same, for many: body `{ids:[…], …fields}` (album edit) |
+| PUT | `/api/tracks/:id/cover` | raw PNG/JPEG body (≤12 MB); `?album=1` applies it to every song of the album |
+| GET/PUT/DELETE | `/api/tracks/:id/lyrics` | `{text,synced,source}`; read order: saved → `.lrc`/`.txt` next to the file → embedded tags. Synced = LRC `[mm:ss.xx]` lines |
+| POST | `/api/tracks/:id/lyrics/lookup` | asks lrclib.net (only on explicit request) and saves what it finds |
+| POST | `/api/plays` | body `{trackId}`; the app reports a song after ~30 s of real listening |
+| GET | `/api/home` | → `{recent[],top[],plays}` track ids for the Home screen |
+| POST | `/api/auth/password` | body `{current,next}`; signs out all other devices |
+| GET/DELETE | `/api/auth/sessions` | list signed-in devices / sign out all others; `DELETE /api/auth/sessions/:id` signs one out |
+| POST | `/api/upload/init` | chunked upload (big files; Cloudflare caps a request at 100 MB): body `{filename,size}` → `{id}`; then `PUT /api/upload/:id?offset=N` with raw bytes (`GET` → `{received}` to resume), then `POST /api/upload/:id/finish` with the tag fields as JSON |
+| POST | `/api/feedback` | `kind` may be `crash` (automatic reports, deduped by `signature`, capped at 20/day) |
 | POST | `/api/upload` | multipart: `file` + optional `title`,`artist`,`album` → the created track (same shape as `/api/tracks` items). `413` too big, `415` not audio |
 
 - JSON endpoints: `Authorization: Bearer <token>`.

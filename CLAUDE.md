@@ -9,6 +9,10 @@ Personal music streaming for the owner + one friend. Server on TrueNAS SCALE (`j
 - `server/src/index.ts` – single-file Node server (node:sqlite, busboy, music-metadata). Bundled with esbuild.
 - `Dockerfile` bundles server + web app. `docs/API.md`, `docs/TRUENAS.md` are the references.
 
+## Features worth knowing
+- Home (play history in `plays` table), offline downloads (`app/src/offline.ts`, Cache Storage + blob URLs), lyrics + edit sheets (`app/src/edit.tsx`), crash reporter (`app/src/crash.ts` → feedback kind `crash`), crossfade/normalisation in `Player` (`store.ts`). Loudness is measured by ffmpeg (added to the Docker image); no ffmpeg = no normalisation, nothing else breaks.
+- Android Auto is NOT implemented (needs a native MediaBrowserService; cannot be tested without a car/head unit).
+
 ## Check your work
 - `cd app && npx tsc --noEmit && npx vite build`
 - `cd server && npx tsc --noEmit && npm run build`
