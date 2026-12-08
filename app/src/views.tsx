@@ -312,7 +312,6 @@ export function Settings() {
         <b>Library tools</b>
         <div class="row">
           <button class="pill ghost" onClick={() => (view.value = { name: 'dupes' })}>Find duplicate songs</button>
-          <button class="pill ghost" onClick={() => (view.value = { name: 'carpreview' })}>Android Auto preview</button>
         </div>
       </div>
       <div class="panel">

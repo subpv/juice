@@ -7,7 +7,7 @@ import * as I from './icons';
 import { Home } from './home';
 import { online } from './offline';
 import { TransitionSheet } from './fxui';
-import { CarPreview, Dupes } from './tools';
+import { Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
@@ -58,7 +58,7 @@ export function App() {
         else if (feedbackOpen.value) feedbackOpen.value = false;
         else if (nowOpen.value) closeNow();
         else if (v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
-        else if (v.name === 'dupes' || v.name === 'carpreview') view.value = { name: 'settings' };
+        else if (v.name === 'dupes') view.value = { name: 'settings' };
         else if (v.name !== 'home') view.value = { name: 'home' };
         else Cap.minimizeApp();
       });
@@ -155,7 +155,7 @@ export function App() {
   }, []);
   if (!session.value) return <Login />;
   const v = view.value;
-  const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name === 'dupes' || v.name === 'carpreview' ? 'settings' : v.name;
+  const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name === 'dupes' ? 'settings' : v.name;
   if (LIB.includes(active)) lastLib = active;
   const tabIdx = Math.max(0, NAV.findIndex(([n]) => n === active));
   const dir = tabIdx === prevTab ? 0 : tabIdx > prevTab ? 1 : -1;
@@ -191,7 +191,6 @@ export function App() {
         {v.name === 'upload' && <Upload />}
         {v.name === 'settings' && <Settings />}
         {v.name === 'dupes' && <Dupes />}
-        {v.name === 'carpreview' && <CarPreview />}
         {v.name === 'collection' && <Collection />}
       </main>
       {update.value && (

@@ -493,12 +493,3 @@ img{-webkit-user-drag:none;user-drag:none}
 
 .badge{margin-left:8px;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid rgba(247,103,7,.5);border-radius:999px;padding:1px 7px}
 .dupegroup{display:grid;gap:4px;margin-bottom:12px}
-.carscreen{background:#000;border:1px solid var(--hover);border-radius:18px;overflow:hidden;max-width:560px;display:flex;flex-direction:column;min-height:420px}
-.carbar{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--hover);font-size:18px}
-.carlist{flex:1;overflow-y:auto;max-height:46vh}
-.carrow{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;text-align:left;background:none;color:var(--text)}
-.carrow:active{background:var(--hover)}
-.carrow img,.carico{width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none;background:var(--panel);display:grid;place-items:center;color:var(--muted)}
-.carrow>span:not(.carico){display:grid;min-width:0;flex:1}.carrow b,.carnow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.carrow small,.carnow small{color:var(--muted)}
-.carrow em{font-style:normal;color:var(--muted);font-size:22px}
-.carnow{display:flex;align-items:center;gap:6px;padding:10px 14px;border-top:1px solid var(--hover);background:var(--panel)}.carnow span{display:grid;flex:1;min-width:0}

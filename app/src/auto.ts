@@ -6,7 +6,7 @@ import type { Track } from './types';
 const MAX = 150;
 const slim = (t: Track) => ({ id: t.id, title: t.title, artist: t.artist, cover: t.cover ?? null });
 
-export function library() {
+function library() {
   const byId = trackById.value;
   const pick = (ids: string[]) => ids.map((i) => byId.get(i)).filter(Boolean).slice(0, MAX).map((t) => slim(t!));
   const albums = new Map<string, Track[]>();
@@ -24,7 +24,7 @@ export function library() {
 }
 
 /** The songs behind a car folder, so playing one song queues the rest of that folder. */
-export function folderTracks(fid: string): Track[] {
+function folderTracks(fid: string): Track[] {
   const byId = trackById.value;
   if (fid === 'home') return (home.value?.recent ?? []).map((i) => byId.get(i)).filter(Boolean) as Track[];
   if (fid === 'songs') return tracks.value;
