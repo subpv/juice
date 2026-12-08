@@ -31,7 +31,7 @@ Apps → Discover Apps → **Custom App**:
 | Image repository / tag | `ghcr.io/<you>/juice` / `latest` (or `juice` / `latest`) |
 | Environment variables | `JUICE_USERS` = `yourname:your-password` (admin account(s), `name:pw;name2:pw2`) |
 | | `JUICE_INVITE_CODE` = your invite code (people sign up in the app with it; leave unset to disable sign-up) |
-| | `JUICE_MAX_UPLOAD_MB` = `2048` (optional) |
+| | `JUICE_MAX_UPLOAD_MB` = optional upload cap in MB (default: no limit) |
 | Port | container `8080` → node port `30080` (any free port) |
 | Storage 1 | Host Path: your `music` dataset → mount path `/music` |
 | Storage 2 | Host Path: your `data` dataset → mount path `/data` |

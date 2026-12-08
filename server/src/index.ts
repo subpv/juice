@@ -14,7 +14,8 @@ const PORT = Number(process.env.PORT ?? 8080);
 const MUSIC = path.resolve(process.env.JUICE_MUSIC_DIR ?? '/music');
 const DATA = path.resolve(process.env.JUICE_DATA_DIR ?? '/data');
 const WEB = path.resolve(process.env.JUICE_WEB_DIR ?? './web');
-const MAX_UPLOAD = Number(process.env.JUICE_MAX_UPLOAD_MB ?? 2048) * 1024 * 1024;
+// Unlimited unless JUICE_MAX_UPLOAD_MB is set to a positive number.
+const MAX_UPLOAD = Number(process.env.JUICE_MAX_UPLOAD_MB) > 0 ? Number(process.env.JUICE_MAX_UPLOAD_MB) * 1024 * 1024 : Infinity;
 const TOKEN_TTL = 180 * 24 * 3600 * 1000;
 const AUDIO = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.wma', '.aif', '.aiff', '.alac']);
 const MIME: Record<string, string> = {
