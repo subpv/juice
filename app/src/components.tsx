@@ -2,12 +2,13 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
-  addToPlaylist, createPlaylist, liked, player, playlists, removeFromPlaylist, toggleLike, view,
+  addToPlaylist, createPlaylist, liked, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { fmt } from './util';
+import { dismissDown, gesture, justSwiped, swiped } from './gestures';
 
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
   <div class={'cover' + (round ? ' round' : '')} style={size ? { width: size, height: size } : undefined}>
@@ -21,10 +22,11 @@ export function Sheet() {
   const t = sheetTrack.value;
   if (!t) return null;
   const close = () => (sheetTrack.value = null);
+  const grab = dismissDown('.sheet', close);
   return (
     <div class="scrim" onClick={close}>
       <div class="sheet" onClick={(e) => e.stopPropagation()}>
-        <h3>{t.title}</h3>
+        <div class="sheethead" {...grab}><span class="grabber" aria-hidden="true" /><h3>{t.title}</h3></div>
         <button class="row-btn" onClick={() => { player.playNext(t); close(); }}>Play next</button>
         <button class="row-btn" onClick={() => { player.addToQueue(t); close(); }}>Add to queue</button>
         <div class="muted small">Add to playlist</div>
@@ -40,6 +42,22 @@ export function Sheet() {
   );
 }
 
+/** Swipe a song to the right = "Play next". */
+const trackSwipe = (t: Track) => gesture({
+  ignore: 'button',
+  move(el, axis, dx) {
+    if (axis !== 'x') return;
+    const d = Math.max(0, Math.min(dx, 140));
+    el.style.transition = 'none'; el.style.translate = `${d}px 0`; el.classList.toggle('armed', d > 80);
+  },
+  end(el, axis, dx, _dy, fast) {
+    el.style.transition = 'translate .22s var(--ease)'; el.style.translate = ''; el.classList.remove('armed');
+    if (axis !== 'x') return;
+    swiped.at = Date.now();
+    if (dx > 80 || (fast && dx > 30)) { player.playNext(t); showToast(`Playing next: ${t.title}`); }
+  },
+});
+
 export function TrackList({ list, context, playlistId }: { list: Track[]; context?: Track[]; playlistId?: string }) {
   const cur = player.current.value;
   const likedSet = liked.value;
@@ -48,7 +66,8 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
     <div class="tracks">
       {list.map((t, i) => (
         <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '')} onDblClick={() => player.playList(context ?? list, i)}
-          onClick={(e) => { if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}>
+          onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}
+          {...trackSwipe(t)}>
           <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
           <Cover src={t.cover} size={44} />
           <div class="meta">
@@ -180,12 +199,26 @@ effect(() => {
   img.src = src;
 });
 
+/** Mini player: swipe up = open the song screen, left/right = next/previous song. */
+const miniSwipe = gesture({
+  ignore: 'button',
+  move(el, axis, dx) { if (axis === 'x') { el.style.transition = 'none'; el.style.translate = `${dx * 0.5}px 0`; } },
+  end(el, axis, dx, dy, fast) {
+    el.style.transition = 'translate .22s var(--ease)'; el.style.translate = '';
+    if (!axis) return;
+    swiped.at = Date.now();
+    if (axis === 'y' && (dy < -40 || (fast && dy < -20))) nowOpen.value = true;
+    else if (axis === 'x' && (Math.abs(dx) > 70 || (fast && Math.abs(dx) > 30))) { if (dx < 0) player.next(); else player.prev(); }
+  },
+});
+
 export function PlayerBar() {
   const t = player.current.value;
   if (!t) return null;
   return (
     <>
-      <div class="playerbar" style={{ '--tint': tint.value }} onClick={(e) => { if (matchMedia('(max-width:800px)').matches && !(e.target as HTMLElement).closest('button')) nowOpen.value = true; }}>
+      <div class="playerbar" style={{ '--tint': tint.value }} onClick={(e) => { if (!justSwiped() && matchMedia('(max-width:800px)').matches && !(e.target as HTMLElement).closest('button')) nowOpen.value = true; }}
+        {...miniSwipe}>
         <div class="np">
           <Cover src={t.cover} size={52} />
           <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>

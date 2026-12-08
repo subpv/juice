@@ -14,6 +14,20 @@ const NAV = [
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
+  // Swipe in from the left screen edge = back (album / artist / playlist → list)
+  useEffect(() => {
+    let s: { x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => { s = e.pointerType !== 'mouse' && e.clientX < 28 ? { x: e.clientX, y: e.clientY } : null; };
+    const up = (e: PointerEvent) => {
+      if (!s) return;
+      const dx = e.clientX - s.x, dy = Math.abs(e.clientY - s.y);
+      s = null;
+      const v = view.value;
+      if (dx > 90 && dy < 70 && v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
+    };
+    addEventListener('pointerdown', down); addEventListener('pointerup', up);
+    return () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); };
+  }, []);
   if (!session.value) return <Login />;
   const v = view.value;
   const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name;

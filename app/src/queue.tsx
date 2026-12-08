@@ -4,6 +4,7 @@ import { Cover } from './components';
 import * as I from './icons';
 import { player } from './store';
 import { fmt } from './util';
+import { dismissDown, gesture, isPhone, justSwiped, swiped } from './gestures';
 
 export const queueOpen = signal(false);
 const ROW = 60; // px, keep in sync with .qrow height in styles.css
@@ -16,6 +17,18 @@ export function QueuePanel() {
   const upcoming = q.slice(cur + 1);
   const total = upcoming.reduce((s, t) => s + t.duration, 0);
   const close = () => (queueOpen.value = false);
+  const grab = isPhone() ? dismissDown('.queue', close) : {};
+  const rowSwipe = (i: number) => gesture({
+    ignore: '.handle,.icon',
+    move(el, axis, dx) { if (axis === 'x') { el.style.transition = 'none'; el.style.translate = `${Math.min(0, dx)}px 0`; el.style.opacity = String(1 - Math.min(0.6, Math.abs(dx) / 300)); } },
+    end(el, axis, dx, _dy, fast) {
+      el.style.transition = 'translate .22s var(--ease), opacity .22s'; el.style.opacity = '';
+      if (axis === 'x' && (dx < -90 || (fast && dx < -30))) {
+        swiped.at = Date.now(); el.style.translate = '-110% 0'; el.style.opacity = '0';
+        setTimeout(() => { el.style.translate = ''; player.removeFromQueue(cur + 1 + i); }, 200);
+      } else { if (axis === 'x') swiped.at = Date.now(); el.style.translate = ''; }
+    },
+  });
 
   const onDown = (e: PointerEvent, i: number) => {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -42,7 +55,8 @@ export function QueuePanel() {
   return (
     <div class="scrim queue-scrim" onClick={close}>
       <aside class="queue" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Queue">
-        <header>
+        <header class="qhead" {...grab}>
+          <span class="grabber" aria-hidden="true" />
           <h2>Queue</h2>
           <span class="muted small">{upcoming.length ? `${upcoming.length} next · ${fmt(total)}` : 'nothing queued'}</span>
           <div class="grow" />
@@ -68,8 +82,8 @@ export function QueuePanel() {
             return (
               <div key={t.id + ':' + (cur + 1 + i)} class={'qrow' + (dragging ? ' dragging' : '')} style={{
                 transform: `translateY(${dragging ? drag!.dy : shift(i)}px)`, transition: dragging ? 'none' : undefined, top: i * ROW,
-              }}>
-                <button class="qplay" onClick={() => player.jump(cur + 1 + i)} aria-label={`Play ${t.title}`}>
+              }} {...rowSwipe(i)}>
+                <button class="qplay" onClick={() => { if (!justSwiped()) player.jump(cur + 1 + i); }} aria-label={`Play ${t.title}`}>
                   <Cover src={t.cover} size={44} />
                   <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>
                 </button>
