@@ -20618,9 +20618,14 @@ async function sendCover(req, res, id) {
 }
 var GH_TOKEN = process.env.JUICE_GITHUB_TOKEN ?? "";
 var GH_REPO = process.env.JUICE_GITHUB_REPO ?? "subpv/juice";
-var KINDS = ["bug", "idea", "other"];
+var KINDS = ["bug", "idea", "other", "crash"];
+try {
+  db.exec("ALTER TABLE feedback ADD COLUMN sig TEXT");
+} catch {
+}
+var crashLog = [];
 async function createIssue(id, user, kind, text, meta) {
-  const title = `[${kind}] ${text.replace(/\s+/g, " ").slice(0, 70)}${text.length > 70 ? "\u2026" : ""}`;
+  const title = `[${kind}] ${(kind === "crash" ? text.split("\n")[0] : text).replace(/\s+/g, " ").slice(0, 70)}${text.length > 70 ? "\u2026" : ""}`;
   const body = [
     "## Feedback from Juice",
     `- **Type:** ${kind}`,
@@ -20637,7 +20642,7 @@ async function createIssue(id, user, kind, text, meta) {
   const r = await fetch(`https://api.github.com/repos/${GH_REPO}/issues`, {
     method: "POST",
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "juice-server", "Content-Type": "application/json" },
-    body: JSON.stringify({ title, body, labels: ["feedback", kind] })
+    body: JSON.stringify({ title, body, labels: kind === "crash" ? ["feedback", "bug", "crash"] : ["feedback", kind] })
   });
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   return (await r.json()).html_url;
@@ -20952,7 +20957,19 @@ async function api(req, res, url) {
     if (text.length < 3) return json(res, 400, { error: "please write a few words" });
     const meta = {};
     for (const k of ["screen", "version", "platform", "nowPlaying", "device"]) if (b[k]) meta[k] = String(b[k]).slice(0, 200);
-    const id = Number(run("INSERT INTO feedback(user,kind,text,meta,created) VALUES(?,?,?,?,?)", user, kind, text, JSON.stringify(meta), Date.now()).lastInsertRowid);
+    let sig = null;
+    if (kind === "crash") {
+      sig = crypto.createHash("sha1").update(String(b.signature ?? text.split("\n").slice(0, 2).join("|"))).digest("hex").slice(0, 16);
+      const seen = get("SELECT id,issue FROM feedback WHERE sig=?", sig);
+      if (seen) {
+        run("UPDATE feedback SET meta=json_set(meta,'$.repeats',COALESCE(json_extract(meta,'$.repeats'),1)+1) WHERE id=?", seen.id);
+        return json(res, 200, { ok: true, duplicate: true });
+      }
+      while (crashLog.length && Date.now() - crashLog[0] > 864e5) crashLog.shift();
+      if (crashLog.length >= 20) return json(res, 429, { error: "crash report limit reached" });
+      crashLog.push(Date.now());
+    }
+    const id = Number(run("INSERT INTO feedback(user,kind,text,meta,created,sig) VALUES(?,?,?,?,?,?)", user, kind, text, JSON.stringify(meta), Date.now(), sig).lastInsertRowid);
     let issue;
     if (GH_TOKEN) {
       try {

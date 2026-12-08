@@ -269,10 +269,12 @@ async function sendCover(req: Req, res: Res, id: string) {
 // GitHub issue labelled "feedback" with a machine-readable block, so Claude (or anyone) can pick it up with `gh api`.
 const GH_TOKEN = process.env.JUICE_GITHUB_TOKEN ?? '';
 const GH_REPO = process.env.JUICE_GITHUB_REPO ?? 'subpv/juice';
-const KINDS = ['bug', 'idea', 'other'];
+const KINDS = ['bug', 'idea', 'other', 'crash'];
+try { db.exec('ALTER TABLE feedback ADD COLUMN sig TEXT'); } catch { /* column exists */ }
+const crashLog: number[] = []; // timestamps of crash reports, for a global daily cap
 
 async function createIssue(id: number, user: string, kind: string, text: string, meta: Record<string, unknown>) {
-  const title = `[${kind}] ${text.replace(/\s+/g, ' ').slice(0, 70)}${text.length > 70 ? '…' : ''}`;
+  const title = `[${kind}] ${(kind === 'crash' ? text.split('\n')[0] : text).replace(/\s+/g, ' ').slice(0, 70)}${text.length > 70 ? '…' : ''}`;
   const body = [
     '## Feedback from Juice',
     `- **Type:** ${kind}`,
@@ -289,7 +291,7 @@ async function createIssue(id: number, user: string, kind: string, text: string,
   const r = await fetch(`https://api.github.com/repos/${GH_REPO}/issues`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'juice-server', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, body, labels: ['feedback', kind] }),
+    body: JSON.stringify({ title, body, labels: kind === 'crash' ? ['feedback', 'bug', 'crash'] : ['feedback', kind] }),
   });
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   return ((await r.json()) as { html_url: string }).html_url;
@@ -534,7 +536,17 @@ async function api(req: Req, res: Res, url: URL) {
     if (text.length < 3) return json(res, 400, { error: 'please write a few words' });
     const meta: Record<string, unknown> = {};
     for (const k of ['screen', 'version', 'platform', 'nowPlaying', 'device']) if (b[k]) meta[k] = String(b[k]).slice(0, 200);
-    const id = Number(run('INSERT INTO feedback(user,kind,text,meta,created) VALUES(?,?,?,?,?)', user, kind, text, JSON.stringify(meta), Date.now()).lastInsertRowid);
+    let sig: string | null = null;
+    if (kind === 'crash') {
+      // Automatic crash reports: one per distinct error (same error again only bumps a counter), and a hard cap so a crash loop can't flood GitHub.
+      sig = crypto.createHash('sha1').update(String(b.signature ?? text.split('\n').slice(0, 2).join('|'))).digest('hex').slice(0, 16);
+      const seen = get('SELECT id,issue FROM feedback WHERE sig=?', sig);
+      if (seen) { run("UPDATE feedback SET meta=json_set(meta,'$.repeats',COALESCE(json_extract(meta,'$.repeats'),1)+1) WHERE id=?", seen.id); return json(res, 200, { ok: true, duplicate: true }); }
+      while (crashLog.length && Date.now() - crashLog[0] > 864e5) crashLog.shift();
+      if (crashLog.length >= 20) return json(res, 429, { error: 'crash report limit reached' });
+      crashLog.push(Date.now());
+    }
+    const id = Number(run('INSERT INTO feedback(user,kind,text,meta,created,sig) VALUES(?,?,?,?,?,?)', user, kind, text, JSON.stringify(meta), Date.now(), sig).lastInsertRowid);
     let issue: string | undefined;
     if (GH_TOKEN) {
       try { issue = await createIssue(id, user, kind, text, meta); run('UPDATE feedback SET issue=? WHERE id=?', issue, id); }
