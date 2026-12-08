@@ -1,0 +1,37 @@
+# Juice – notes for Claude
+
+Personal music streaming for the owner + one friend. Server on TrueNAS SCALE (`juice.maidev.dk`), apps for Android, Windows, Fedora.
+
+## Layout
+- `app/` – Preact + TypeScript + Vite UI. Wrapped by Capacitor (`app/android`) and Tauri (`app/src-tauri`).
+  - `src/store.ts` state + player/queue, `src/views.tsx` screens, `src/components.tsx`, `src/queue.tsx`, `src/feedback.tsx`, `src/api.ts`.
+  - `src/clean.ts` pure tag clean-up, shared with the server.
+- `server/src/index.ts` – single-file Node server (node:sqlite, busboy, music-metadata). Bundled with esbuild.
+- `Dockerfile` bundles server + web app. `docs/API.md`, `docs/TRUENAS.md` are the references.
+
+## Check your work
+- `cd app && npx tsc --noEmit && npx vite build`
+- `cd server && npx tsc --noEmit && npm run build`
+- UI testing: run the server locally (`JUICE_USERS="owner:ownerpass1" JUICE_MUSIC_DIR=… JUICE_DATA_DIR=… JUICE_WEB_DIR=../app/dist PORT=8097 node dist/server.mjs`), upload a few files via `POST /api/upload`, then drive the page with Playwright (preinstalled; screenshot at phone 390x844 and desktop 1280x800). There is no demo mode.
+
+## "Read the feedback and implement it"
+Users send feedback from the app (Settings / sidebar). The server turns each one into a GitHub issue labelled `feedback` in `subpv/juice`.
+1. List open ones (REST only, GraphQL is blocked): `gh api "repos/subpv/juice/issues?labels=feedback&state=open&per_page=50" --jq '.[]|"#\(.number) \(.title)\n\(.body)\n---"'`
+   Each issue has a `<!-- juice-feedback {json} -->` block: kind (bug/idea/other), user, screen, version, platform, nowPlaying.
+2. For each: find the code, implement the smallest good change, run the checks above, and test the UI in a browser.
+   Bugs first, then ideas. If a request is unclear or large, ask the owner instead of guessing. Do not remove features without asking.
+3. Commit on the current claude/* branch with `Refs #N` in the message, push.
+4. Comment on the issue with what changed and close it: `gh api -X POST repos/subpv/juice/issues/N/comments -f body=…` then `gh api -X PATCH repos/subpv/juice/issues/N -f state=closed`. Skip anything you did not finish; leave it open and say why.
+5. Summarise to the owner. Offer a release (below) – do not release without being told to.
+If no GitHub token is configured on the server there are no issues; the owner can paste `https://juice.maidev.dk/api/feedback.md` instead.
+
+## Releasing
+Version = what the owner says (e.g. 0.3.1). Start: `gh api -X POST repos/subpv/juice/actions/workflows/release.yml/dispatches -f ref=<branch> -f 'inputs[version]=X.Y.Z'`.
+It builds the signed APK (secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` already set) and pushes `ghcr.io/subpv/juice:latest` + `:X.Y.Z`.
+Poll the run with `gh api repos/subpv/juice/actions/runs/ID`. Fetch the APK: `gh api repos/subpv/juice/releases/assets/ID -H "Accept: application/octet-stream" > releases/juice-X.Y.Z.apk` (find ID via `gh api repos/subpv/juice/releases`), replace the old APK in `releases/`, and send it to the owner.
+The owner then runs `sudo docker pull ghcr.io/subpv/juice:latest` on TrueNAS and restarts the app. Installed Android apps show an "Update available" banner.
+Never change the signing key; installed apps could no longer update.
+
+## Rules
+- Everything except login needs an account; keep it that way. Never commit secrets, keystores or the invite code.
+- The owner is not a developer: explain in plain language, give copy-paste commands one per code block.
