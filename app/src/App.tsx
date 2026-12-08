@@ -5,6 +5,7 @@ import { QueuePanel, queueOpen } from './queue';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
+import { online } from './offline';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
@@ -22,16 +23,10 @@ const LIB = ['songs', 'albums', 'artists', 'playlists'];
 const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
 let lastLib = 'songs';
 
-const online = signal(navigator.onLine);
 let prevTab = 0;
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
-  useEffect(() => {
-    const on = () => (online.value = true), off = () => (online.value = false);
-    addEventListener('online', on); addEventListener('offline', off);
-    return () => { removeEventListener('online', on); removeEventListener('offline', off); };
-  }, []);
   // Desktop keyboard: Space play/pause, Ctrl+←/→ previous/next, "/" search
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -144,7 +139,7 @@ export function App() {
         })}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
-      {!online.value && <div class="offline" role="status">You’re offline — songs from your server can’t load</div>}
+      {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
       <main class={'main' + (v.name === 'collection' ? ' push' : '')} style={{ '--dx': `${dir * 36}px` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'home' && <Home />}

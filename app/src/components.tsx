@@ -10,6 +10,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt } from './util';
 import { askText } from './dialog';
+import { download, downloaded, downloading, online, removeDownload } from './offline';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
@@ -32,6 +33,11 @@ export function Sheet() {
         <div class="sheethead" {...grab}><span class="grabber" aria-hidden="true" /><h3>{t.title}</h3></div>
         <button class="row-btn" onClick={() => { player.playNext(t); close(); }}>Play next</button>
         <button class="row-btn" onClick={() => { player.addToQueue(t); close(); }}>Add to queue</button>
+        <button class="row-btn" onClick={() => {
+          close();
+          if (t.id in downloaded.value) { removeDownload(t.id); showToast('Download removed'); }
+          else download(t).then(() => showToast('Saved for offline')).catch((e) => showToast(e.message === 'Failed to fetch' ? 'No connection' : e.message));
+        }}>{t.id in downloaded.value ? 'Remove download' : 'Download for offline'}</button>
         <button class="row-btn" onClick={() => { close(); editing.value = { kind: 'track', tracks: [t] }; }}>Edit details</button>
         <button class="row-btn" onClick={() => { close(); lyricsEditing.value = t; }}>Lyrics</button>
         <div class="muted small">Add to playlist</div>
@@ -77,20 +83,22 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   }, [limit, list.length]);
   const cur = player.current.value;
   const likedSet = liked.value;
+  const dl = downloaded.value, dling = downloading.value, off = !online.value;
   if (!list.length) return <p class="muted empty">Nothing here yet.</p>;
   return (
     <div class="tracks">
       {list.slice(0, limit).map((t, i) => (
-        <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '')} onDblClick={() => player.playList(context ?? list, i)}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14) }} class={'track' + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i)}
           onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}
           {...trackSwipe(t)}>
           <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
           <Cover src={t.cover} size={44} />
           <div class="meta">
             <div class="title">{t.title}</div>
-            <div class="muted small">{t.artist}</div>
+            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.artist}</div>
           </div>
           <div class="muted album">{t.album}</div>
+          {t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>
           <span class="muted dur">{fmt(t.duration)}</span>
           {playlistId && playlistId !== 'liked' ? (

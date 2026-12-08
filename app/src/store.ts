@@ -5,6 +5,7 @@ import {
   AuthError, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
+import { isDownloaded, localCovers, localUrl, online } from './offline';
 import type { Playlist, Repeat, Track, UploadMeta, View } from './types';
 
 export const session = signal<Session | null>(loadSession());
@@ -37,6 +38,7 @@ export function logout() {
   tracks.value = [];
   playlists.value = [];
   localStorage.removeItem('juice.last');
+  localStorage.removeItem('juice.lib');
   home.value = null;
   backend = null;
 }
@@ -45,6 +47,12 @@ export async function refresh() {
   const s = session.value;
   if (!s) return;
   backend = new HttpBackend(s, logout);
+  if (!tracks.value.length) { // show the last known library at once; the fresh one replaces it a moment later
+    try {
+      const c = JSON.parse(localStorage.getItem('juice.lib') ?? 'null');
+      if (c?.user === s.user && Array.isArray(c.tracks)) { tracks.value = c.tracks; playlists.value = c.playlists ?? []; player.restore(new Map(c.tracks.map((x: Track) => [x.id, x]))); offlineCovers(); }
+    } catch { /* ignore */ }
+  }
   loading.value = true;
   error.value = '';
   try {
@@ -53,12 +61,23 @@ export async function refresh() {
     tracks.value = t;
     player.restore(new Map(t.map((x) => [x.id, x])));
     playlists.value = p.some((x) => x.id === 'liked') ? p : [{ id: 'liked', name: 'Liked Songs', trackIds: [] }, ...p];
+    try { localStorage.setItem('juice.lib', JSON.stringify({ user: s.user, tracks: t, playlists: playlists.value })); } catch { /* too big: skip cache */ }
+    offlineCovers();
   } catch (e) {
     if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
   } finally {
     loading.value = false;
   }
 }
+
+/** With no connection, covers of downloaded songs come from the device. */
+export async function offlineCovers() {
+  if (online.value) return;
+  const m = await localCovers(tracks.value.map((t) => t.id));
+  if (m.size) tracks.value = tracks.value.map((t) => (m.has(t.id) ? { ...t, cover: m.get(t.id) } : t));
+}
+addEventListener('offline', () => offlineCovers());
+addEventListener('online', () => refresh());
 
 export interface HomeData { recent: string[]; top: string[]; plays: number }
 export const home = signal<HomeData | null>(null);
@@ -181,7 +200,7 @@ class Player {
       // warm up the next song once this one is well under way, so skipping/auto-advance has no gap
       if (a.duration > 0 && a.currentTime / a.duration > 0.4) {
         const n = this.queue.value[this.index.value + 1];
-        if (n && this.preFor !== n.id) { this.preFor = n.id; this.pre.preload = 'auto'; this.pre.src = n.url; }
+        if (n && this.preFor !== n.id && !isDownloaded(n.id)) { this.preFor = n.id; this.pre.preload = 'auto'; this.pre.src = n.url; }
       }
     });
     a.addEventListener('waiting', () => (this.buffering.value = true));
@@ -223,7 +242,8 @@ class Player {
       const cur = byId.get(s.ids[s.i]);
       if (!q.length || !cur) return;
       this.original = q; this.queue.value = q; this.index.value = q.indexOf(cur);
-      this.audio.preload = 'metadata'; this.audio.src = cur.url;
+      this.audio.preload = 'metadata';
+      if (isDownloaded(cur.id)) localUrl(cur.id).then((u) => { if (!this.audio.src) this.audio.src = u ?? cur.url; }); else this.audio.src = cur.url;
       const pos = Number(s.pos) || 0;
       this.audio.addEventListener('loadedmetadata', () => { if (pos > 0 && pos < this.audio.duration) { this.audio.currentTime = pos; this.position.value = pos; } }, { once: true });
     } catch { /* ignore corrupt state */ }
@@ -243,15 +263,30 @@ class Player {
     }
     return first ? [first, ...rest] : rest;
   }
-  private load(i: number) {
+  private load(i: number): void {
     const t = this.queue.value[i];
     if (!t) return;
     this.index.value = i;
     this.position.value = 0;
     this.listened = 0; this.lastT = 0; this.counted = '';
+    const tok = ++this.loadTok;
+    if (isDownloaded(t.id)) {
+      // play the saved copy (works with no connection)
+      localUrl(t.id).then((u) => { if (tok !== this.loadTok) return; this.audio.src = u ?? t.url; this.audio.play().catch(() => {}); });
+      return;
+    }
+    if (!online.value) {
+      // offline and this song isn't downloaded: hop to the next one that is, otherwise say so
+      const n = this.queue.value.findIndex((x, k) => k > i && isDownloaded(x.id));
+      if (n > i) return this.load(n);
+      showToast('Not downloaded – connect to play this');
+      this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+      return;
+    }
     this.audio.src = t.url;
     this.audio.play().catch(() => {});
   }
+  private loadTok = 0;
   swap(m: Map<string, Track>) {
     this.queue.value = this.queue.value.map((t) => m.get(t.id) ?? t);
     this.original = this.original.map((t) => m.get(t.id) ?? t);

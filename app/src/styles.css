@@ -437,3 +437,8 @@ img{-webkit-user-drag:none;user-drag:none}
 .npactions .upnext{white-space:nowrap;padding:13px 14px}
 .nowplaying .lyrbtn.on{background:var(--accent);color:#000}
 .nowplaying .lyrbtn.on svg{color:#000}
+
+/* offline */
+.dlmark{display:inline-grid;vertical-align:-1px;margin-right:4px;color:var(--accent)}
+.track.unavail>*{opacity:.38}
+.dlring{width:18px;height:18px;border-radius:50%;flex:none;background:conic-gradient(var(--accent) var(--p),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 5px,#000 6px);mask:radial-gradient(circle,transparent 5px,#000 6px)}

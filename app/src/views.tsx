@@ -12,6 +12,7 @@ import { checkForUpdate } from './update';
 import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
+import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
@@ -168,6 +169,7 @@ export function Collection() {
           <button class="link danger" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}>Delete</button>
         </p>
       )}
+      {offlineSupported && list.length > 0 && <DownloadAll list={list} />}
       {v.kind === 'album' && list.length > 0 && (
         <p class="small"><button class="link" onClick={() => (editing.value = { kind: 'album', tracks: list })}>Edit album &amp; cover</button></p>
       )}
@@ -191,6 +193,24 @@ export function SearchView() {
         onInput={(e) => (query.value = (e.target as HTMLInputElement).value)} />
       {q ? (hits.length ? <TrackList list={hits} /> : <p class="muted empty">No results for “{query.value}”.</p>) : null}
     </>
+  );
+}
+
+const bulk = signal<{ done: number; total: number } | null>(null);
+function DownloadAll({ list }: { list: Track[] }) {
+  const have = list.filter((t) => t.id in downloaded.value).length;
+  const all = have === list.length;
+  const b = bulk.value;
+  return (
+    <p class="small">
+      <button class="link" disabled={!!b} onClick={async () => {
+        if (all) { for (const t of list) await removeDownload(t.id); showToast('Downloads removed'); return; }
+        bulk.value = { done: 0, total: list.length - have };
+        const r = await downloadMany(list, (done, total) => (bulk.value = { done, total }));
+        bulk.value = null;
+        showToast(r.failed ? `Saved ${r.count}, ${r.failed} failed` : `Saved ${r.count} song${r.count === 1 ? '' : 's'} for offline`);
+      }}>{b ? `Downloading ${b.done}/${b.total}…` : all ? '✓ Downloaded – remove' : have ? `Download the rest (${list.length - have})` : 'Download for offline'}</button>
+    </p>
   );
 }
 
@@ -259,6 +279,15 @@ export function Settings() {
           <button class="pill danger" onClick={logout}>Sign out</button>
         </div>
       </div>
+      {offlineSupported && (
+        <div class="panel">
+          <b>Downloads</b>
+          <span class="muted small">{Object.keys(downloaded.value).length} song{Object.keys(downloaded.value).length === 1 ? '' : 's'} · {fmtBytes(totalBytes())} on this device{Object.keys(downloading.value).length ? ' · downloading…' : ''}. Open a song’s ⋮ menu or an album to download.</span>
+          {Object.keys(downloaded.value).length > 0 && (
+            <div class="row"><button class="pill ghost danger" onClick={async () => { if (await askConfirm({ title: 'Remove all downloads?', message: 'The songs stay on your server – you just can’t play them offline until you download them again.', ok: 'Remove', danger: true })) { await removeAllDownloads(); showToast('Downloads removed'); } }}>Remove all downloads</button></div>
+          )}
+        </div>
+      )}
       <Devices />
       <div class="panel">
         <b>Help make Juice better</b>
