@@ -1,3 +1,4 @@
+import { MediaSession } from '@jofr/capacitor-media-session';
 import { computed, effect, signal } from '@preact/signals';
 import {
   AuthError, HttpBackend, loadSession, saveSession,
@@ -261,31 +262,35 @@ class Player {
     this.position.value = this.duration.value = 0;
   }
 
+  /** Lock-screen / notification controls. On Android this talks to the native plugin, which also starts the
+   *  foreground service that keeps music playing in the background; on desktop it falls back to the browser API. */
   private syncMediaSession() {
-    if (!('mediaSession' in navigator)) return;
     const t = this.current.value;
-    if (!t) return void (navigator.mediaSession.metadata = null);
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title,
-      artist: t.artist,
-      album: t.album,
-      artwork: t.cover ? [{ src: t.cover, sizes: '512x512' }] : [],
-    });
+    if (!t) return;
+    MediaSession.setMetadata({
+      title: t.title, artist: t.artist, album: t.album,
+      artwork: t.cover ? [{ src: t.cover, sizes: '512x512', type: 'image/jpeg' }] : [],
+    }).catch(() => {});
+  }
+  private pushPosition() {
+    const a = this.audio;
+    if (!isFinite(a.duration) || !a.duration) return;
+    MediaSession.setPositionState({ duration: a.duration, position: Math.min(a.currentTime, a.duration), playbackRate: a.playbackRate || 1 }).catch(() => {});
   }
   private bindMediaKeys() {
-    if (!('mediaSession' in navigator)) return;
-    const ms = navigator.mediaSession;
-    const set = (a: MediaSessionAction, f: MediaSessionActionHandler) => {
-      try { ms.setActionHandler(a, f); } catch {}
-    };
-    set('play', () => this.audio.play());
-    set('pause', () => this.userPause());
-    set('previoustrack', () => this.prev());
-    set('nexttrack', () => this.next());
-    set('seekto', (d) => d.seekTime != null && this.seek(d.seekTime));
+    const on = (action: MediaSessionAction, f: (d: any) => void) => { MediaSession.setActionHandler({ action }, f).catch(() => {}); };
+    on('play', () => this.audio.play());
+    on('pause', () => this.userPause());
+    on('previoustrack', () => this.prev());
+    on('nexttrack', () => this.next());
+    on('seekto', (d) => d?.seekTime != null && this.seek(d.seekTime));
     effect(() => {
-      ms.playbackState = this.playing.value ? 'playing' : 'paused';
+      const state = this.current.value ? (this.playing.value ? 'playing' : 'paused') : 'none';
+      MediaSession.setPlaybackState({ playbackState: state as 'playing' | 'paused' | 'none' }).catch(() => {});
+      this.pushPosition();
     });
+    this.audio.addEventListener('durationchange', () => this.pushPosition());
+    this.audio.addEventListener('seeked', () => this.pushPosition());
   }
 }
 export const player = new Player();
