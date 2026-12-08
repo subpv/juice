@@ -476,3 +476,14 @@ img{-webkit-user-drag:none;user-drag:none}
   .herotext .row .pill{padding-left:16px;padding-right:16px}
   .iconbtn{width:42px;height:42px}
 }
+
+/* transitions + equaliser */
+.stylelist{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
+.styleopt{display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.06);border:2px solid transparent;transition:border-color .2s,background .2s}
+.styleopt.on{border-color:var(--accent);background:rgba(255,255,255,.1)}
+.lenrow{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
+.lenrow b{color:var(--accent)}
+.eqpanel{display:flex;flex-direction:column;gap:12px}
+.eqbands{display:flex;flex-direction:column;gap:6px}
+.eqband{display:grid;grid-template-columns:64px 1fr 34px;align-items:center;gap:10px}
+.eqval{text-align:right;font-variant-numeric:tabular-nums}

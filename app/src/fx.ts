@@ -68,7 +68,7 @@ export function attach(el: HTMLAudioElement): Deck | null {
     const filter = c.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = Math.min(22000, c.sampleRate / 2 - 100);
     const send = c.createGain(); send.gain.value = 0;
     src.connect(gain); gain.connect(filter); filter.connect(bands[0]);
-    filter.connect(send); send.connect(echoIn);
+    src.connect(send); send.connect(echoIn); // echo is tapped before the deck gain, so it keeps ringing while the dry signal fades
     const d = { gain, filter, send };
     decks.set(el, d);
     resume();

@@ -20379,6 +20379,10 @@ try {
   db.exec("ALTER TABLE tracks ADD COLUMN sha TEXT");
 } catch {
 }
+try {
+  db.exec("ALTER TABLE playlists ADD COLUMN transition TEXT");
+} catch {
+}
 for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
   db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`);
 } catch {
@@ -21254,16 +21258,18 @@ Issue: ${r.issue}
     return json(res, 200, { ok: true });
   }
   if (p === "/api/playlists" && m === "GET")
-    return json(res, 200, all("SELECT id,name,trackIds FROM playlists WHERE user=?", user).map((r) => ({ id: r.id, name: r.name, trackIds: JSON.parse(r.trackIds) })));
+    return json(res, 200, all("SELECT id,name,trackIds,transition FROM playlists WHERE user=?", user).map((r) => ({ id: r.id, name: r.name, trackIds: JSON.parse(r.trackIds), transition: r.transition ? JSON.parse(r.transition) : void 0 })));
   mm = p.match(/^\/api\/playlists\/([^/]+)$/);
   if (mm && m === "PUT") {
     const b = await readJson(req);
+    const tr = b.transition && ["fade", "filter", "echo"].includes(b.transition.style) ? JSON.stringify({ style: b.transition.style, secs: Math.max(1, Math.min(15, Number(b.transition.secs) || 6)) }) : null;
     run(
-      "INSERT INTO playlists(user,id,name,trackIds) VALUES(?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds",
+      "INSERT INTO playlists(user,id,name,trackIds,transition) VALUES(?,?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds,transition=excluded.transition",
       user,
       decodeURIComponent(mm[1]),
       String(b.name ?? "Playlist"),
-      JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : [])
+      JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : []),
+      tr
     );
     return json(res, 200, { ok: true });
   }

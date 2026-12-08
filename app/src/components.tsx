@@ -97,8 +97,8 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
   return (
     <div class="tracks">
       {list.slice(0, limit).map((t, i) => (
-        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i)}
-          onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i); }}
+        <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId ? ' hasHandle' : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')} onDblClick={() => player.playList(context ?? list, i, playlistId ?? null)}
+          onClick={(e) => { if (justSwiped()) return; if (matchMedia('(pointer:coarse)').matches || (e.target as HTMLElement).closest('.cover')) player.playList(context ?? list, i, playlistId ?? null); }}
           {...trackSwipe(t)}>
           {playlistId && (
             <button class="icon handle rowhandle" aria-label="Drag to reorder" onClick={(e) => e.stopPropagation()}

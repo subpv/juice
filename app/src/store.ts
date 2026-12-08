@@ -145,6 +145,10 @@ export function movePlaylistTrack(id: string, from: number, to: number) {
   ids.splice(to, 0, m);
   upsert({ ...p, trackIds: ids });
 }
+export function setPlaylistTransition(id: string, transition: Transition | undefined) {
+  const p = playlists.value.find((x) => x.id === id);
+  if (p) upsert({ ...p, transition });
+}
 export function createPlaylist(name: string, trackIds: string[] = []) {
   const p = { id: crypto.randomUUID(), name: name.trim() || 'New playlist', trackIds };
   upsert(p);
@@ -265,10 +269,18 @@ class Player {
 
   // ---- crossfade (off by default): the next song fades in on a second <audio> while this one fades out ----
   private fading = false;
+  /** The transition to use after the current song: the playlist's own DJ setting, else the app-wide crossfade. */
+  private transition(): Transition | null {
+    const pl = this.source ? playlists.value.find((p) => p.id === this.source) : null;
+    if (pl?.transition) return pl.transition;
+    return crossfadeSecs.value ? { style: 'fade', secs: crossfadeSecs.value } : null;
+  }
   private maybeCrossfade(a: HTMLAudioElement) {
-    const x = crossfadeSecs.value;
-    if (!x || this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration) || a.duration < x * 3) return;
-    if (a.duration - a.currentTime > x) return;
+    if (this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration)) return;
+    const tr = this.transition();
+    if (!tr) return;
+    const x = tr.secs;
+    if (a.duration < x * 3 || a.duration - a.currentTime > x) return;
     const q = this.queue.value;
     let n = this.index.value + 1;
     if (n >= q.length) { if (this.repeat.value === 'all') n = 0; else return; }
@@ -279,8 +291,14 @@ class Player {
     const inc = new Audio();
     inc.preload = 'auto';
     inc.volume = 0;
+    const fx = tr.style === 'filter' || tr.style === 'echo';
+    // effects need the Web Audio graph; if it can't be built we simply fall back to a smooth fade
+    const dOut = fx || eqOn.value ? attach(out) : null;
+    const dIn = fx || eqOn.value ? attach(inc) : null;
+    const style = fx && !(dOut && dIn) ? 'fade' : tr.style;
     const go = (src: string) => {
       inc.src = src;
+      if (dIn && style === 'filter') { dIn.filter.frequency.value = 300; }
       inc.play().then(() => {
         // hand over: the new element becomes the player, the old one fades away
         const curT = this.current.value;
@@ -288,13 +306,34 @@ class Player {
         this.index.value = n; this.position.value = 0; this.listened = 0; this.lastT = 0; this.counted = '';
         this.loadTok++;
         const nextT = this.current.value;
-        const t0 = performance.now(), ms = Math.max(1000, x * 1000);
+        const secs = Math.max(1, x);
+        if (dOut && dIn) {
+          const t = fxNow(), top = topFreq();
+          if (style === 'filter') { // out: low-pass closes down; in: opens up from muffled
+            dOut.filter.frequency.cancelScheduledValues(t); dOut.filter.frequency.setValueAtTime(top, t);
+            dOut.filter.frequency.exponentialRampToValueAtTime(180, t + secs * 0.9);
+            dIn.filter.frequency.cancelScheduledValues(t); dIn.filter.frequency.setValueAtTime(300, t);
+            dIn.filter.frequency.exponentialRampToValueAtTime(top, t + secs);
+          } else if (style === 'echo') { // out: dry signal drops fast and an echo tail rings out
+            dOut.send.gain.cancelScheduledValues(t); dOut.send.gain.setValueAtTime(0.8, t);
+            dOut.send.gain.linearRampToValueAtTime(0, t + secs);
+            dOut.gain.gain.cancelScheduledValues(t); dOut.gain.gain.setValueAtTime(1, t);
+            dOut.gain.gain.linearRampToValueAtTime(0, t + secs * 0.25);
+          }
+        }
+        const t0 = performance.now(), ms = secs * 1000;
         const step = () => {
           const k = Math.min(1, (performance.now() - t0) / ms);
-          inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
-          out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
+          if (style === 'echo') {
+            inc.volume = this.level(nextT) * Math.sin(Math.min(1, k * 1.6) * Math.PI / 2);
+            out.volume = this.level(curT); // the dry fade-out happens on the deck gain, so the echo keeps its level
+          } else {
+            inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
+            out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
+          }
           if (k < 1) return void setTimeout(step, 50);
-          out.pause(); out.removeAttribute('src'); out.load();
+          out.pause();
+          setTimeout(() => { out.removeAttribute('src'); out.load(); }, style === 'echo' ? 1500 : 0);
           this.fading = false;
           inc.volume = this.level(this.current.value);
         };

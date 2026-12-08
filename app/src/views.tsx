@@ -12,6 +12,7 @@ import { checkForUpdate } from './update';
 import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
+import { EqPanel, transitionFor } from './fxui';
 import { crossfadeSecs } from './store';
 import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
@@ -19,10 +20,10 @@ import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
 import type { Track } from './types';
 
-const PlayAll = ({ list }: { list: Track[] }) => (
+const PlayAll = ({ list, source }: { list: Track[]; source?: string }) => (
   <>
-    <button class="pill" disabled={!list.length} onClick={() => player.playList(list, 0)}><I.Play size={18} /> Play</button>
-    <button class="pill ghost" disabled={!list.length} onClick={() => { player.shuffle.value = true; player.playList(list, Math.floor(Math.random() * list.length)); }}><I.Shuffle size={18} /> Shuffle</button>
+    <button class="pill" disabled={!list.length} onClick={() => player.playList(list, 0, source ?? null)}><I.Play size={18} /> Play</button>
+    <button class="pill ghost" disabled={!list.length} onClick={() => { player.shuffle.value = true; player.playList(list, Math.floor(Math.random() * list.length), source ?? null); }}><I.Shuffle size={18} /> Shuffle</button>
   </>
 );
 
@@ -161,7 +162,9 @@ export function Collection() {
           <span class="kicker">{v.kind === 'playlist' ? (pl?.id === 'liked' ? 'Your likes' : 'Playlist') : v.kind === 'album' ? 'Album' : 'Artist'}</span>
           <h1>{title}</h1>
           <span class="muted small">{meta.join(' · ')}</span>
-          <div class="row"><PlayAll list={list} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{pl && pl.id !== 'liked' && (<>
+          <div class="row"><PlayAll list={list} source={pl?.id} />{offlineSupported && list.length > 0 && <DownloadAll list={list} />}{pl && (
+            <button class={'iconbtn' + (pl.transition ? ' done' : '')} aria-label="Transitions" title="DJ transitions" onClick={() => (transitionFor.value = pl!.id)}><I.Wave size={20} /></button>
+          )}{pl && pl.id !== 'liked' && (<>
             <button class="iconbtn" aria-label="Rename playlist" title="Rename playlist" onClick={async () => { const n = await askText({ title: 'Rename playlist', value: pl!.name, ok: 'Save' }); if (n) renamePlaylist(pl!.id, n); }}><I.Pencil size={20} /></button>
             <button class="iconbtn danger" aria-label="Delete playlist" title="Delete playlist" onClick={async () => { if (await askConfirm({ title: `Delete “${pl!.name}”?`, message: 'The playlist is removed. The songs stay in your library.', ok: 'Delete', danger: true })) { deletePlaylist(pl!.id); view.value = { name: 'playlists' }; } }}><I.Trash size={20} /></button>
           </>)}{v.kind === 'artist' && list.length > 0 && (
@@ -285,6 +288,7 @@ export function Settings() {
           <div><span>Even out volume</span><span class="muted small">Quiets very loud songs so you don’t have to touch the volume.</span></div>
           <button class={'switch' + (player.normalize.value ? ' on' : '')} role="switch" aria-checked={player.normalize.value} aria-label="Even out volume" onClick={() => (player.normalize.value = !player.normalize.value)}><i /></button>
         </div>
+        <EqPanel />
         <div class="setcol">
           <span>Crossfade</span>
           <div class="chips">

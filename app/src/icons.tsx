@@ -14,6 +14,7 @@ export const Download = P('M12 3v12M7 11l5 5 5-5M5 21h14', false);
 export const Check = P('M5 12.5l4.5 4.5L19 7.5', false);
 export const Pencil = P('M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4', false);
 export const Reorder = P('M5 9h14M5 15h14', false);
+export const Wave = P('M2 12h3l3-7 4 14 3-10 2 3h5', false);
 export const Home = P('M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', false);
 export const Music = P('M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', false);
 export const Disc = P('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', false);

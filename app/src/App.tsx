@@ -6,6 +6,7 @@ import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
 import { online } from './offline';
+import { TransitionSheet } from './fxui';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
 import { Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
@@ -211,6 +212,7 @@ export function App() {
       <FeedbackSheet />
       <EditSheet />
       <LyricsEditor />
+      <TransitionSheet />
       <Dialog />
       {toast.value && <div class="toast">{toast.value}</div>}
     </div>
