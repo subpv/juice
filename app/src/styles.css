@@ -212,3 +212,25 @@ img{-webkit-user-drag:none;user-drag:none}
   input[type=range]::-webkit-slider-thumb{width:20px;height:20px}
   .icon{min-width:44px;min-height:44px}
 }
+
+/* ---- mobile: mini player + tabs read as ONE compact dock ---- */
+@media (max-width:800px){
+  :root{--bar:56px}
+  .qmini{display:none}
+  .playerbar{grid-template-columns:1fr auto;margin:0;border-radius:0;padding:6px 14px 4px;gap:10px;
+    background:linear-gradient(90deg,rgba(var(--tint),.22),rgba(18,18,22,.96) 60%),#121216}
+  .play.mini{width:42px;height:42px}
+  .np{gap:12px}.np .cover{width:42px!important;height:42px!important;border-radius:8px}
+  .np .meta .title{font-size:14px}
+  .miniprog{left:0;max-width:100%;height:2px;bottom:0}
+  .nav{background:#121216;border-top:0;padding:2px 4px calc(2px + env(safe-area-inset-bottom))}
+  .nav button{padding:4px 2px;gap:1px;font-size:10px}
+  .nav button svg{width:22px;height:22px}
+}
+@media (max-width:800px){
+  /* feedback lives in Settings on phones; icons only, label just for the active tab */
+  .nav button.feedbackbtn{display:none}
+  .nav button:not(.active) span{display:none}
+  .nav button{min-height:46px;justify-content:center}
+  .nav button.active span{font-size:10px;font-weight:700}
+}
