@@ -1,7 +1,7 @@
 name: Build image
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
     paths: ['app/**', 'server/**', 'Dockerfile']
   workflow_dispatch:
 permissions:
