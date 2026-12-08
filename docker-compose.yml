@@ -1,0 +1,11 @@
+# Local / generic Docker use. On TrueNAS use the Custom App guide in docs/TRUENAS.md.
+services:
+  juice:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      JUICE_USERS: "me:change-me;friend:change-me-too"
+    volumes:
+      - ./music:/music
+      - ./data:/data
+    restart: unless-stopped

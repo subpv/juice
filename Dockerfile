@@ -1,0 +1,21 @@
+# Juice server + web app in one image.  Build from the repo root:  docker build -t juice .
+FROM node:22-alpine AS build
+WORKDIR /src
+COPY app/package*.json app/
+RUN cd app && npm ci --legacy-peer-deps
+COPY server/package*.json server/
+RUN cd server && npm ci
+COPY app app
+COPY server server
+RUN cd app && npx vite build
+RUN cd server && npm run build
+
+FROM node:22-alpine
+ENV NODE_ENV=production JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
+WORKDIR /app
+COPY --from=build /src/server/dist/server.mjs server.mjs
+COPY --from=build /src/app/dist web
+VOLUME ["/music", "/data"]
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
+CMD ["node", "server.mjs"]

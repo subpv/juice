@@ -4,7 +4,7 @@ import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout,
 } from './store';
-import { DEFAULT_SERVER, login } from './api';
+import { DEFAULT_SERVER, login, register } from './api';
 import { signal } from '@preact/signals';
 import { readTags } from './tags';
 import { artistIndex, artistKey, byTrackNo, groupBy, parseFilename } from './util';
@@ -160,12 +160,12 @@ export function Settings() {
   );
 }
 
-const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal(''), user = signal(localStorage.getItem('juice.user') ?? '');
+const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal(''), user = signal(localStorage.getItem('juice.user') ?? ''), invite = signal(''), signup = signal(false);
 export function Login() {
   const submit = async (e: Event) => {
     e.preventDefault();
     busy.value = true; loginErr.value = '';
-    try { localStorage.setItem('juice.user', user.value); startSession(await login(url.value, user.value.trim(), pw.value)); }
+    try { localStorage.setItem('juice.user', user.value); startSession(signup.value ? await register(url.value, user.value.trim(), pw.value, invite.value) : await login(url.value, user.value.trim(), pw.value)); }
     catch (err) { loginErr.value = (err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message; }
     finally { busy.value = false; }
   };
@@ -177,10 +177,12 @@ export function Login() {
       <form onSubmit={submit}>
         <label>Server<input type="url" required value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
         <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
-        <label>Password<input type="password" required autocomplete="current-password" value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} /></label>
+        <label>Password<input type="password" required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} /></label>
+        {signup.value && <label>Invite code<input required autocomplete="off" autocapitalize="none" value={invite.value} onInput={(e) => (invite.value = (e.target as HTMLInputElement).value)} /></label>}
         {loginErr.value && <p class="err">{loginErr.value}</p>}
-        <button class="pill big" disabled={busy.value}>{busy.value ? 'Signing in…' : 'Sign in'}</button>
+        <button class="pill big" disabled={busy.value}>{busy.value ? 'Please wait…' : signup.value ? 'Create account' : 'Sign in'}</button>
       </form>
+      <button class="link" onClick={() => { signup.value = !signup.value; loginErr.value = ''; }}>{signup.value ? 'I already have an account' : 'Create account with invite code'}</button>
       <button class="link" onClick={() => startSession({ mode: 'demo', serverUrl: '', token: '' })}>Try demo mode</button>
     </div>
   );

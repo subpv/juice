@@ -1,0 +1,427 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import Busboy from 'busboy';
+import { parseFile, selectCover } from 'music-metadata';
+import { cleanTags } from '../../app/src/clean';
+import { artistKey } from '../../app/src/util';
+
+// ---- config ---------------------------------------------------------------
+const PORT = Number(process.env.PORT ?? 8080);
+const MUSIC = path.resolve(process.env.JUICE_MUSIC_DIR ?? '/music');
+const DATA = path.resolve(process.env.JUICE_DATA_DIR ?? '/data');
+const WEB = path.resolve(process.env.JUICE_WEB_DIR ?? './web');
+const MAX_UPLOAD = Number(process.env.JUICE_MAX_UPLOAD_MB ?? 2048) * 1024 * 1024;
+const TOKEN_TTL = 180 * 24 * 3600 * 1000;
+const AUDIO = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.wma', '.aif', '.aiff', '.alac']);
+const MIME: Record<string, string> = {
+  '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.wma': 'audio/x-ms-wma', '.aif': 'audio/aiff', '.aiff': 'audio/aiff',
+};
+
+// "name:password;name2:password2"
+const USERS = new Map<string, Buffer>();
+for (const e of (process.env.JUICE_USERS ?? '').split(';').map((s) => s.trim()).filter(Boolean)) {
+  const i = e.indexOf(':');
+  if (i > 0) USERS.set(e.slice(0, i).toLowerCase(), crypto.createHash('sha256').update(e.slice(i + 1)).digest());
+}
+// Sign-up is only possible with this code (JUICE_INVITE_CODE). Unset = sign-up disabled.
+const INVITE = process.env.JUICE_INVITE_CODE ?? '';
+if (!USERS.size && !INVITE) {
+  console.error('No users configured. Set JUICE_USERS="name:password" and/or JUICE_INVITE_CODE.');
+  process.exit(1);
+}
+
+fs.mkdirSync(MUSIC, { recursive: true });
+fs.mkdirSync(path.join(DATA, 'covers'), { recursive: true });
+fs.mkdirSync(path.join(MUSIC, '.juice-tmp'), { recursive: true });
+
+// ---- db -------------------------------------------------------------------
+const db = new DatabaseSync(path.join(DATA, 'juice.db'));
+db.exec(`
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS tracks(
+  id TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, mtime INTEGER, size INTEGER,
+  title TEXT, artist TEXT, artists TEXT, producers TEXT, album TEXT,
+  year INTEGER, date TEXT, genre TEXT, trackNo INTEGER, discNo INTEGER,
+  duration REAL, hasCover INTEGER DEFAULT 0, uploadedBy TEXT, edited INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
+`);
+
+type Row = Record<string, any>;
+const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as Row[];
+const get = (sql: string, ...p: any[]) => db.prepare(sql).get(...p) as Row | undefined;
+const run = (sql: string, ...p: any[]) => db.prepare(sql).run(...p);
+
+// ---- artists --------------------------------------------------------------
+let artistMap: Map<string, string> | null = null; // canonical key -> best spelling
+function artists() {
+  if (artistMap) return artistMap;
+  const counts = new Map<string, Map<string, number>>();
+  for (const r of all('SELECT artists, artist FROM tracks'))
+    for (const n of (JSON.parse(r.artists ?? '[]') as string[]).concat(r.artist ? [r.artist] : [])) {
+      const k = artistKey(n);
+      const m = counts.get(k) ?? counts.set(k, new Map()).get(k)!;
+      m.set(n, (m.get(n) ?? 0) + 1);
+    }
+  artistMap = new Map(
+    [...counts].map(([k, m]) => [
+      k,
+      [...m].sort((a, b) => b[1] - a[1] || Number(b[0] !== b[0].toLowerCase()) - Number(a[0] !== a[0].toLowerCase()))[0][0],
+    ]),
+  );
+  return artistMap;
+}
+const canon = (n: string) => artists().get(artistKey(n)) ?? n;
+
+// ---- indexing -------------------------------------------------------------
+const idFor = (rel: string) => crypto.createHash('sha1').update(rel).digest('hex').slice(0, 16);
+const imageIn = (dir: string) =>
+  ['cover', 'folder', 'front', 'album'].flatMap((n) => ['.jpg', '.jpeg', '.png'].map((e) => path.join(dir, n + e))).find((f) => fs.existsSync(f));
+
+interface Overrides { title?: string; artist?: string; artists?: string[]; producers?: string[]; album?: string; year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number }
+
+async function readMeta(abs: string, ov: Overrides = {}) {
+  const m = await parseFile(abs, { duration: true, skipPostHeaders: true });
+  const c = m.common;
+  const clean = cleanTags({ filename: path.basename(abs), title: c.title, artist: c.artist, artists: c.artists, album: c.album });
+  const artistList = (ov.artists?.length ? ov.artists : clean.artists).map(canon);
+  const artist = canon(ov.artist || artistList[0] || '') || 'Unknown Artist';
+  if (!artistList.length) artistList.push(artist);
+  artistList[0] = artist;
+  const date = ov.date || c.date || (c.year ? String(c.year) : undefined);
+  return {
+    title: ov.title || clean.title || path.basename(abs, path.extname(abs)),
+    artist, artists: [...new Set(artistList)],
+    producers: ov.producers?.length ? ov.producers : clean.producers,
+    album: ov.album || clean.album || 'Singles',
+    year: ov.year ?? c.year ?? (date ? parseInt(date) || undefined : undefined), date,
+    genre: ov.genre || c.genres?.[0],
+    trackNo: ov.trackNo ?? c.trackNumber ?? undefined, discNo: ov.discNo ?? c.discNumber ?? undefined,
+    duration: m.format.duration ?? 0,
+    hasCover: selectCover(c.picture) || imageIn(path.dirname(abs)) ? 1 : 0,
+  };
+}
+
+async function indexFile(abs: string, uploadedBy: string | null = null, ov: Overrides = {}) {
+  const rel = path.relative(MUSIC, abs);
+  const st = await fsp.stat(abs);
+  const x = await readMeta(abs, ov);
+  const id = idFor(rel);
+  run(
+    `INSERT INTO tracks(id,path,mtime,size,title,artist,artists,producers,album,year,date,genre,trackNo,discNo,duration,hasCover,uploadedBy)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime,size=excluded.size,title=excluded.title,artist=excluded.artist,artists=excluded.artists,
+       producers=excluded.producers,album=excluded.album,year=excluded.year,date=excluded.date,genre=excluded.genre,trackNo=excluded.trackNo,
+       discNo=excluded.discNo,duration=excluded.duration,hasCover=excluded.hasCover`,
+    id, rel, Math.floor(st.mtimeMs), st.size, x.title, x.artist, JSON.stringify(x.artists), JSON.stringify(x.producers), x.album,
+    x.year ?? null, x.date ?? null, x.genre ?? null, x.trackNo ?? null, x.discNo ?? null, x.duration, x.hasCover, uploadedBy,
+  );
+  artistMap = null;
+  return id;
+}
+
+async function* walk(dir: string): AsyncGenerator<string> {
+  for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.')) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p);
+    else if (AUDIO.has(path.extname(e.name).toLowerCase())) yield p;
+  }
+}
+
+let scanning = false;
+async function rescan() {
+  if (scanning) return;
+  scanning = true;
+  const t0 = Date.now();
+  let added = 0, removed = 0;
+  try {
+    const seen = new Set<string>();
+    for await (const abs of walk(MUSIC)) {
+      const rel = path.relative(MUSIC, abs);
+      seen.add(rel);
+      const st = await fsp.stat(abs);
+      const row = get('SELECT mtime,size,edited FROM tracks WHERE path=?', rel);
+      if (row && row.mtime === Math.floor(st.mtimeMs) && row.size === st.size) continue;
+      if (row?.edited) continue;
+      try { await indexFile(abs); added++; } catch (e) { console.warn('skip', rel, (e as Error).message); }
+    }
+    for (const r of all('SELECT id,path FROM tracks'))
+      if (!seen.has(r.path)) { run('DELETE FROM tracks WHERE id=?', r.id); removed++; }
+    artistMap = null;
+  } finally {
+    scanning = false;
+    console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get('SELECT COUNT(*) n FROM tracks')!.n} tracks`);
+  }
+}
+
+// ---- http helpers -----------------------------------------------------------
+type Req = http.IncomingMessage;
+type Res = http.ServerResponse;
+const json = (res: Res, code: number, body: unknown) => {
+  res.writeHead(code, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+const readJson = async (req: Req) => {
+  const chunks: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) { n += c.length; if (n > 1e6) throw new Error('body too large'); chunks.push(c); }
+  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+};
+
+function checkLogin(username: string, password: string) {
+  const name = username.trim().toLowerCase();
+  const env = USERS.get(name);
+  if (env) return crypto.timingSafeEqual(env, crypto.createHash('sha256').update(password).digest());
+  const u = get('SELECT salt,hash FROM users WHERE name=?', name);
+  if (!u) { crypto.scryptSync(password, 'x'.repeat(32), 32); return false; } // keep timing similar
+  return crypto.timingSafeEqual(Buffer.from(u.hash, 'hex'), crypto.scryptSync(password, u.salt, 32));
+}
+function newSession(name: string) {
+  const token = crypto.randomBytes(32).toString('hex');
+  run('INSERT INTO sessions(token,user,created) VALUES(?,?,?)', token, name, Date.now());
+  return token;
+}
+
+function authUser(req: Req, url: URL): string | null {
+  const h = req.headers.authorization;
+  const token = h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token');
+  if (!token) return null;
+  const s = get('SELECT user,created FROM sessions WHERE token=?', token);
+  if (!s || Date.now() - s.created > TOKEN_TTL) return null;
+  return s.user;
+}
+
+const fails = new Map<string, { n: number; t: number }>();
+const clientIp = (req: Req) => String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '');
+
+const trackJson = (r: Row) => ({
+  id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
+  album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
+  discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library',
+});
+
+function sendFile(req: Req, res: Res, file: string, mime: string, st: fs.Stats) {
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  const base = { 'Content-Type': mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400' };
+  if (range) {
+    let start = range[1] ? Number(range[1]) : st.size - Number(range[2]);
+    let end = range[1] && range[2] ? Number(range[2]) : st.size - 1;
+    if (!range[1] && !range[2]) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    start = Math.max(0, start); end = Math.min(end, st.size - 1);
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { ...base, 'Content-Length': st.size });
+  fs.createReadStream(file).pipe(res);
+}
+
+async function sendCover(req: Req, res: Res, id: string) {
+  const r = get('SELECT path FROM tracks WHERE id=?', id);
+  if (!r) return json(res, 404, { error: 'not found' });
+  const cached = ['.jpg', '.png'].map((e) => path.join(DATA, 'covers', id + e)).find((f) => fs.existsSync(f));
+  if (cached) return sendFile(req, res, cached, cached.endsWith('.png') ? 'image/png' : 'image/jpeg', fs.statSync(cached));
+  const abs = path.join(MUSIC, r.path);
+  try {
+    const pic = selectCover((await parseFile(abs)).common.picture);
+    if (pic) {
+      const f = path.join(DATA, 'covers', id + (pic.format.includes('png') ? '.png' : '.jpg'));
+      await fsp.writeFile(f, pic.data);
+      return sendFile(req, res, f, pic.format.includes('png') ? 'image/png' : 'image/jpeg', fs.statSync(f));
+    }
+  } catch { /* fall through */ }
+  const img = imageIn(path.dirname(abs));
+  if (img) return sendFile(req, res, img, img.endsWith('.png') ? 'image/png' : 'image/jpeg', fs.statSync(img));
+  json(res, 404, { error: 'no cover' });
+}
+
+// ---- upload -----------------------------------------------------------------
+const safe = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120) || '_';
+
+function upload(req: Req, res: Res, user: string) {
+  const fields: Record<string, string> = {};
+  let tmp = '';
+  let ext = '';
+  let filename = '';
+  let done: Promise<void> | null = null;
+  let tooBig = false;
+  const bb = Busboy({ headers: req.headers, limits: { fileSize: MAX_UPLOAD, files: 1 } });
+  bb.on('field', (k, v) => { fields[k] = v; });
+  bb.on('file', (_name, stream, info) => {
+    filename = info.filename ?? "";
+    ext = path.extname(filename).toLowerCase();
+    if (!AUDIO.has(ext)) { stream.resume(); return; }
+    tmp = path.join(MUSIC, '.juice-tmp', crypto.randomUUID() + ext);
+    const out = fs.createWriteStream(tmp);
+    stream.on('limit', () => { tooBig = true; });
+    stream.pipe(out);
+    done = new Promise((ok, bad) => { out.on('finish', ok); out.on('error', bad); });
+  });
+  bb.on('close', async () => {
+    try {
+      if (!tmp) return json(res, 415, { error: 'not an audio file' });
+      await done;
+      if (tooBig) { await fsp.rm(tmp, { force: true }); return json(res, 413, { error: 'too large' }); }
+      const list = (k: string) => { try { const v = JSON.parse(fields[k] ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+      const num = (k: string) => (fields[k] && Number.isFinite(Number(fields[k])) ? Number(fields[k]) : undefined);
+      const ov: Overrides = {
+        title: fields.title?.trim() || undefined, artist: fields.artist?.trim() || undefined, artists: list('artists'),
+        producers: list('producers'), album: fields.album?.trim() || undefined, year: num('year'), date: fields.date || undefined,
+        genre: fields.genre || undefined, trackNo: num('trackNo'), discNo: num('discNo'),
+      };
+      let x;
+      try { x = await readMeta(tmp, ov); } catch { await fsp.rm(tmp, { force: true }); return json(res, 415, { error: 'unreadable audio' }); }
+      const dir = path.join(MUSIC, safe(x.artist), safe(x.album));
+      await fsp.mkdir(dir, { recursive: true });
+      const nn = x.trackNo ? String(x.trackNo).padStart(2, '0') + ' ' : '';
+      let dest = path.join(dir, `${nn}${safe(x.title)}${ext}`);
+      for (let i = 2; fs.existsSync(dest); i++) dest = path.join(dir, `${nn}${safe(x.title)} (${i})${ext}`);
+      await fsp.rename(tmp, dest);
+      const id = await indexFile(dest, user, ov);
+      json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
+    } catch (e) {
+      console.error('upload failed', e);
+      if (tmp) await fsp.rm(tmp, { force: true });
+      if (!res.headersSent) json(res, 500, { error: 'upload failed' });
+    }
+  });
+  bb.on('error', () => { if (!res.headersSent) json(res, 400, { error: 'bad upload' }); });
+  req.pipe(bb);
+}
+
+// ---- routes -----------------------------------------------------------------
+async function api(req: Req, res: Res, url: URL) {
+  const p = url.pathname;
+  const m = req.method ?? 'GET';
+
+  if (p === '/api/health') return json(res, 200, { ok: true, signup: !!INVITE });
+
+  if (p === '/api/auth/login' && m === 'POST') {
+    const ip = clientIp(req);
+    const f = fails.get(ip);
+    if (f && f.n >= 10 && Date.now() - f.t < 10 * 60e3) return json(res, 429, { error: 'too many attempts, try later' });
+    const { username = '', password = '' } = await readJson(req);
+    if (!checkLogin(String(username), String(password))) {
+      fails.set(ip, { n: (f && Date.now() - f.t < 10 * 60e3 ? f.n : 0) + 1, t: Date.now() });
+      return json(res, 401, { error: 'bad credentials' });
+    }
+    fails.delete(ip);
+    const name = String(username).trim().toLowerCase();
+    return json(res, 200, { token: newSession(name), user: { name } });
+  }
+
+  if (p === '/api/auth/register' && m === 'POST') {
+    if (!INVITE) return json(res, 403, { error: 'sign-up is disabled' });
+    const ip = clientIp(req);
+    const f = fails.get('reg:' + ip);
+    if (f && f.n >= 10 && Date.now() - f.t < 10 * 60e3) return json(res, 429, { error: 'too many attempts, try later' });
+    const { username = '', password = '', inviteCode = '' } = await readJson(req);
+    const a = crypto.createHash('sha256').update(String(inviteCode)).digest();
+    const b = crypto.createHash('sha256').update(INVITE).digest();
+    if (!crypto.timingSafeEqual(a, b)) {
+      fails.set('reg:' + ip, { n: (f && Date.now() - f.t < 10 * 60e3 ? f.n : 0) + 1, t: Date.now() });
+      return json(res, 403, { error: 'invalid invite code' });
+    }
+    const name = String(username).trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{3,24}$/.test(name)) return json(res, 400, { error: 'username: 3-24 letters, digits, . _ -' });
+    if (String(password).length < 8) return json(res, 400, { error: 'password must be at least 8 characters' });
+    if (USERS.has(name) || get('SELECT name FROM users WHERE name=?', name)) return json(res, 409, { error: 'username taken' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    run('INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?)', name, salt, crypto.scryptSync(String(password), salt, 32).toString('hex'), Date.now());
+    return json(res, 201, { token: newSession(name), user: { name } });
+  }
+
+  const user = authUser(req, url);
+  if (!user) return json(res, 401, { error: 'unauthorized' });
+
+  if (p === '/api/tracks' && m === 'GET') return json(res, 200, all('SELECT * FROM tracks ORDER BY artist, album, discNo, trackNo, title').map(trackJson));
+  if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
+  if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
+
+  let mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(stream|cover)$/);
+  if (mm && m === 'GET') {
+    if (mm[2] === 'cover') return sendCover(req, res, mm[1]);
+    const r = get('SELECT path FROM tracks WHERE id=?', mm[1]);
+    if (!r) return json(res, 404, { error: 'not found' });
+    const abs = path.join(MUSIC, r.path);
+    try { return sendFile(req, res, abs, MIME[path.extname(abs).toLowerCase()] ?? 'application/octet-stream', await fsp.stat(abs)); }
+    catch { return json(res, 404, { error: 'file missing' }); }
+  }
+
+  mm = p.match(/^\/api\/tracks\/([0-9a-f]+)$/);
+  if (mm && m === 'PATCH') {
+    if (!get('SELECT id FROM tracks WHERE id=?', mm[1])) return json(res, 404, { error: 'not found' });
+    const b = await readJson(req);
+    const cur = get('SELECT * FROM tracks WHERE id=?', mm[1])!;
+    const artist = b.artist ? canon(String(b.artist)) : cur.artist;
+    const arts = Array.isArray(b.artists) ? b.artists.map((a: string) => canon(String(a))) : JSON.parse(cur.artists);
+    if (arts[0] !== artist) arts.unshift(artist);
+    run('UPDATE tracks SET title=?,artist=?,artists=?,album=?,genre=?,date=?,year=?,trackNo=?,edited=1 WHERE id=?',
+      b.title ?? cur.title, artist, JSON.stringify([...new Set(arts)]), b.album ?? cur.album, b.genre ?? cur.genre, b.date ?? cur.date,
+      b.date ? parseInt(b.date) || null : cur.year, b.trackNo ?? cur.trackNo, mm[1]);
+    artistMap = null;
+    return json(res, 200, trackJson(get('SELECT * FROM tracks WHERE id=?', mm[1])!));
+  }
+  if (mm && m === 'DELETE') {
+    const r = get('SELECT path FROM tracks WHERE id=?', mm[1]);
+    if (!r) return json(res, 404, { error: 'not found' });
+    await fsp.rm(path.join(MUSIC, r.path), { force: true });
+    run('DELETE FROM tracks WHERE id=?', mm[1]);
+    artistMap = null;
+    return json(res, 200, { ok: true });
+  }
+
+  if (p === '/api/playlists' && m === 'GET')
+    return json(res, 200, all('SELECT id,name,trackIds FROM playlists WHERE user=?', user).map((r) => ({ id: r.id, name: r.name, trackIds: JSON.parse(r.trackIds) })));
+  mm = p.match(/^\/api\/playlists\/([^/]+)$/);
+  if (mm && m === 'PUT') {
+    const b = await readJson(req);
+    run('INSERT INTO playlists(user,id,name,trackIds) VALUES(?,?,?,?) ON CONFLICT(user,id) DO UPDATE SET name=excluded.name,trackIds=excluded.trackIds',
+      user, decodeURIComponent(mm[1]), String(b.name ?? 'Playlist'), JSON.stringify(Array.isArray(b.trackIds) ? b.trackIds : []));
+    return json(res, 200, { ok: true });
+  }
+  if (mm && m === 'DELETE') { run('DELETE FROM playlists WHERE user=? AND id=?', user, decodeURIComponent(mm[1])); return json(res, 200, { ok: true }); }
+
+  json(res, 404, { error: 'not found' });
+}
+
+const WEB_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+};
+async function web(req: Req, res: Res, url: URL) {
+  let f = path.join(WEB, path.normalize(decodeURIComponent(url.pathname)));
+  if (!f.startsWith(WEB)) return json(res, 403, {});
+  let st = await fsp.stat(f).catch(() => null);
+  if (!st || st.isDirectory()) { f = path.join(WEB, 'index.html'); st = await fsp.stat(f).catch(() => null); }
+  if (!st) return json(res, 404, { error: 'web app not bundled' });
+  sendFile(req, res, f, WEB_MIME[path.extname(f)] ?? 'application/octet-stream', st);
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  const url = new URL(req.url ?? '/', 'http://x');
+  try {
+    if (url.pathname.startsWith('/api/')) await api(req, res, url);
+    else await web(req, res, url);
+  } catch (e) {
+    console.error(req.method, url.pathname, e);
+    if (!res.headersSent) json(res, 500, { error: 'server error' });
+  }
+});
+server.requestTimeout = 0; // large uploads
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'}`));
+
+rescan().catch(console.error);
+setInterval(() => rescan().catch(console.error), 15 * 60e3);

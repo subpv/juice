@@ -17,7 +17,10 @@ export interface Session {
 }
 
 const KEY = 'juice.session';
-export const DEFAULT_SERVER = 'https://juice.maidev.dk';
+// Served by the Juice server itself → talk to the same origin; in the desktop/Android shells or dev, use the public URL.
+const here = typeof location !== 'undefined' ? location : null;
+export const DEFAULT_SERVER =
+  here && /^https?:$/.test(here.protocol) && !(here.hostname === 'tauri.localhost' || (here.hostname === 'localhost' && ['', '5173'].includes(here.port))) ? here.origin : 'https://juice.maidev.dk';
 
 export function loadSession(): Session | null {
   try {
@@ -46,6 +49,18 @@ export async function login(serverUrl: string, username: string, password: strin
   if (!res.ok) throw new Error(`Server answered ${res.status}`);
   const { token, user } = await res.json();
   return { mode: 'server', serverUrl: base, token, user: user?.name ?? username };
+}
+
+export async function register(serverUrl: string, username: string, password: string, inviteCode: string): Promise<Session> {
+  const base = clean(serverUrl);
+  const res = await fetch(`${base}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, inviteCode }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `Server answered ${res.status}`);
+  return { mode: 'server', serverUrl: base, token: body.token, user: body.user?.name ?? username };
 }
 
 /** Raw track as served by the API (relative paths). */

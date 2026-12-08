@@ -6,7 +6,8 @@ Personal music streaming — your own files on your own TrueNAS SCALE server (`j
   * **Windows / Fedora Linux** via [Tauri 2](https://tauri.app)
   * **Android** via [Capacitor](https://capacitorjs.com)
   * plain web (works in any browser too)
-* `docs/API.md` – the server contract (server comes next)
+* `server/` – Node server (accounts + invite sign-up, upload, tag reading, streaming); `Dockerfile` bundles it with the web app
+* `docs/API.md` – the API · `docs/TRUENAS.md` – **how to run it on TrueNAS SCALE**
 
 ## Develop
 

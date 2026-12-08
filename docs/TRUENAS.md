@@ -1,0 +1,54 @@
+# Running Juice on TrueNAS SCALE (Custom App)
+
+Needs TrueNAS SCALE 24.10 "Electric Eel" or newer (Docker-based Apps).
+
+## 1. Datasets
+Storage → create two datasets (e.g. under `tank/apps/juice`):
+- `music`  – your audio files (the app writes uploads here; you can also copy files in via SMB)
+- `data`   – database + cover cache (small)
+
+Permissions: the container runs as root by default, so no ACL changes are needed. If you share `music` over SMB, give your
+SMB user access as usual; new files are picked up by the 15-minute scan or the "Refresh library" button.
+
+## 2. Get the image
+**Option A – GitHub Container Registry (recommended).** Push this repo to GitHub `main`; the included workflow
+(`.github/workflows/docker.yml`) publishes `ghcr.io/<your-github-user>/juice:latest`.
+If the repo/package is private, add registry credentials in TrueNAS (Apps → Configuration → Docker Registry) or make the package public.
+
+**Option B – build on the NAS.** System → Shell:
+```bash
+git clone https://github.com/subpv/juice.git && cd juice
+sudo docker build -t juice:latest .
+```
+Then use image `juice` tag `latest` below.
+
+## 3. Create the app
+Apps → Discover Apps → **Custom App**:
+
+| Field | Value |
+|---|---|
+| Application name | `juice` |
+| Image repository / tag | `ghcr.io/<you>/juice` / `latest` (or `juice` / `latest`) |
+| Environment variables | `JUICE_USERS` = `yourname:your-password` (admin account(s), `name:pw;name2:pw2`) |
+| | `JUICE_INVITE_CODE` = your invite code (people sign up in the app with it; leave unset to disable sign-up) |
+| | `JUICE_MAX_UPLOAD_MB` = `2048` (optional) |
+| Port | container `8080` → node port `30080` (any free port) |
+| Storage 1 | Host Path: your `music` dataset → mount path `/music` |
+| Storage 2 | Host Path: your `data` dataset → mount path `/data` |
+
+Save. Check `http://<nas-ip>:30080` – you should see the Juice login. (App logs show `Juice listening … signup=on`.)
+
+## 4. Cloudflare → juice.maidev.dk
+Zero Trust → Networks → Tunnels → your tunnel → Public hostname:
+`juice.maidev.dk` → Service `HTTP` → `<nas-ip>:30080`.
+(If you run `cloudflared` as a TrueNAS app, use the NAS IP, not `localhost`.)
+
+Notes
+- Cloudflare's free plan rejects request bodies over **100 MB**. Typical MP3/FLAC files are below that; for bigger ones copy via SMB.
+- Don't put Cloudflare Access in front of it – the apps can't pass that login. Juice has its own accounts.
+- Streaming through the tunnel works (Range requests are supported).
+
+## 5. Use it
+- Browser: https://juice.maidev.dk
+- Android / Windows / Fedora apps: enter `https://juice.maidev.dk`, then sign in or "Create account with invite code".
+- Backups: snapshot the `music` and `data` datasets.
