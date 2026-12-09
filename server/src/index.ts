@@ -229,6 +229,7 @@ async function pumpAnalysis() {
 const WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? 'whisper-cli';
 const WHISPER_DIR = path.join(DATA, 'whisper');
 const WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 60e3; // big models are slow on a NAS: minutes per song are normal
+const WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? '') ? process.env.JUICE_WHISPER_LANG! : 'auto'; // a fixed language (e.g. en) avoids wrong guesses on loud music
 const WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 let asrOff = process.env.JUICE_TRANSCRIBE === '0';
 let asrBusy: string | null = null, asrRunning = false, asrRetry: NodeJS.Timeout | null = null;
@@ -306,7 +307,7 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
   try {
     const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
     if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return 'later'; } run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
-    const w = await run1(WHISPER_BIN, ['-m', model, '-f', stem + '.wav', '-l', 'auto', '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'], WHISPER_TIMEOUT);
+    const w = await run1(WHISPER_BIN, ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'], WHISPER_TIMEOUT);
     if (w.err?.code === 'ENOENT') { asrOff = true; console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`); return 'later'; }
     if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return 'later'; }
     run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)

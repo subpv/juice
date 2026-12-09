@@ -20580,6 +20580,7 @@ async function pumpAnalysis() {
 var WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? "whisper-cli";
 var WHISPER_DIR = path.join(DATA, "whisper");
 var WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 6e4;
+var WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? "") ? process.env.JUICE_WHISPER_LANG : "auto";
 var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 var asrOff = process.env.JUICE_TRANSCRIBE === "0";
 var asrBusy = null;
@@ -20685,7 +20686,7 @@ async function recognise(id) {
       run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
       return "skip";
     }
-    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", "auto", "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], WHISPER_TIMEOUT);
+    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], WHISPER_TIMEOUT);
     if (w.err?.code === "ENOENT") {
       asrOff = true;
       console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`);
