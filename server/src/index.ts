@@ -7,6 +7,7 @@ import os from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
+import { beatGrid, finishRecognised, splitNotes } from './lyrics';
 import { DatabaseSync } from 'node:sqlite';
 import Busboy from 'busboy';
 import { parseFile, selectCover } from 'music-metadata';
@@ -274,41 +275,16 @@ const run1 = (bin: string, args: string[], timeout: number) => new Promise<{ err
   if (cp.pid) try { os.setPriority(cp.pid, 19); } catch { /* not allowed: fine */ }
 });
 
-const lrcSecs = (t: string) => { const [m, sec] = t.split(':'); return Number(m) * 60 + Number(sec); };
-/** Orphan words ("yeah", "oh") or lines shown for about a second make the lyrics flicker: join them with the line that follows. Safe to run again on its own output. */
-function mergeShortLines(lines: { t: string; text: string }[]) {
-  const out = lines.map((l) => ({ ...l }));
-  for (let i = 0; i < out.length - 1;) {
-    const a = out[i], b = out[i + 1], gap = lrcSecs(b.t) - lrcSecs(a.t);
-    const short = a.text.split(' ').length <= 2 || a.text.length < 12;
-    const merged = a.text.length + 1 + b.text.length;
-    if (((short && gap < 3) || gap < 1.3) && merged <= 70) { a.text += ' ' + b.text; out.splice(i + 1, 1); } // stay on i: the result may still be short
-    else i++;
+// texts recognised before notes ("♪") were handled have them inside lines: split them once (see splitNotes)
+db.exec('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)');
+if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
+  for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
+    const fixed = splitNotes(r.text);
+    if (fixed !== r.text) run('UPDATE lyrics SET text=? WHERE trackId=?', fixed, r.trackId);
   }
-  return out;
+  run("INSERT INTO kv(k,v) VALUES('lyrics-notes-v1','1')");
 }
-const lrcLines = (lrc: string) => lrc.split(/\r?\n/).flatMap((raw) => { const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/); return m ? [{ t: m[1], text: m[2] }] : []; });
-const lrcText = (l: { t: string; text: string }[]) => l.map((x) => `[${x.t}] ${x.text}`).join('\n');
-// texts recognised before the merging existed get the same treatment once at start
-for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
-  const fixed = lrcText(mergeShortLines(lrcLines(r.text)));
-  if (fixed !== r.text.trim()) run('UPDATE lyrics SET text=? WHERE trackId=?', fixed, r.trackId);
-}
-
-/** whisper's LRC → cleaned LRC (no "[Music]" tags, no endless repeats, no sign-off phrases, no flickering mini lines); null if there is nothing sung. */
-function cleanRecognised(lrc: string): string | null {
-  const out: { t: string; text: string }[] = [];
-  for (const l of lrcLines(lrc)) {
-    const text = l.text.replace(/\s+/g, ' ').trim();
-    if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
-    if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
-    const n = out.length;
-    if (n >= 5 && [1, 2, 3, 4, 5].every((k) => out[n - k].text === text)) continue; // endless loop (real songs repeat a line a few times, so only the 6th identical one in a row goes)
-    out.push({ t: l.t, text });
-  }
-  const merged = mergeShortLines(out);
-  return merged.length >= 4 ? lrcText(merged) : null;
-}
+const BEAT_SNAP = process.env.JUICE_BEAT_SNAP !== '0'; // pull line starts onto the song's beat (rappers start on the beat)
 
 async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
   const redo = asrRedo.delete(id);
@@ -323,7 +299,7 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
   try {
     const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
     if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return 'later'; } run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
-    const base = ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'];
+    const base = ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '1', '-sow', '-mc', '0', '-np'];
     const vad = await vadModel();
     let w = await run1(WHISPER_BIN, vad ? [...base, '--vad', '--vad-model', vad] : base, WHISPER_TIMEOUT);
     if (vad && w.err && w.err.code !== 'ENOENT' && !(w.err as { killed?: boolean }).killed) { // an older whisper may not know the voice-detection flags: try again plainly
@@ -334,7 +310,9 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
     if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return 'later'; }
     run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)
     if (w.err) { console.warn('lyrics: recognition failed for', r.title); return 'skip'; }
-    const text = cleanRecognised(await fsp.readFile(stem + '.lrc', 'utf8').catch(() => ''));
+    let grid = null;
+    if (BEAT_SNAP) try { grid = beatGrid(await fsp.readFile(stem + '.wav')); } catch { /* no beat found: timing stays as whisper gave it */ }
+    const text = finishRecognised(await fsp.readFile(stem + '.lrc', 'utf8').catch(() => ''), grid);
     if (!text) return 'skip'; // instrumental / nothing understandable
     // never replaces anything: a row (the user's text or any other) that appeared meanwhile wins
     // only an older automatic text may be replaced (redo); anything else that appeared meanwhile wins

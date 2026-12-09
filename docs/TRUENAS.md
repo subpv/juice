@@ -93,3 +93,5 @@ The image contains whisper.cpp. After the first start the server downloads the s
 For the best accuracy (time does not matter) set `JUICE_WHISPER_MODEL=large-v3` (about 3 GB download, 4–5 GB RAM while recognising; `large-v3-turbo` is nearly as good and several times faster). `JUICE_WHISPER_TIMEOUT_MIN` (default 240) is the longest a single song may take. After changing the model use Settings → Library tools → Lyrics recognition → "Redo all automatic lyrics".
 
 `JUICE_WHISPER_LANG=en` fixes the language (default `auto` = guessed per song). With a fixed language the recognition is more reliable on loud music; use the two-letter code, e.g. `en` or `de`.
+
+`JUICE_BEAT_SNAP=0` turns off pulling line starts onto the song's beat (on by default; it only acts when a steady beat is found).

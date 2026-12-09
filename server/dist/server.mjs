@@ -10297,7 +10297,7 @@ function isLrc(input) {
 }
 function parseLyrics(input, maxLines = defaultMaxMetadataEntries, maxTextLength = defaultMaxMemoryAllocation) {
   if (isLrc(input)) {
-    return parseLrc(input, maxLines, maxTextLength);
+    return parseLrc2(input, maxLines, maxTextLength);
   }
   return toUnsyncedLyrics(input);
 }
@@ -10317,7 +10317,7 @@ function toUnsyncedLyrics(lyrics) {
     syncText: []
   };
 }
-function parseLrc(lrcString, maxLines = defaultMaxMetadataEntries, maxTextLength = defaultMaxMemoryAllocation) {
+function parseLrc2(lrcString, maxLines = defaultMaxMetadataEntries, maxTextLength = defaultMaxMemoryAllocation) {
   let lineCount = 1;
   for (let offset = 0; offset < lrcString.length; ++offset) {
     const char = lrcString.charCodeAt(offset);
@@ -12191,7 +12191,7 @@ var init_MetadataCollector = __esm({
               if (lyrics.syncText === void 0 && typeof lyrics.text === "string" && isLrc(lyrics.text)) {
                 tag.value = {
                   ...lyrics,
-                  ...parseLrc(lyrics.text, getMaxMetadataEntries(this.opts ?? {}), getMaxMemoryAllocation(this.opts ?? {}))
+                  ...parseLrc2(lyrics.text, getMaxMetadataEntries(this.opts ?? {}), getMaxMemoryAllocation(this.opts ?? {}))
                 };
               } else {
                 tag.value = normalizeLyricsTag(lyrics);
@@ -20155,7 +20155,6 @@ var init_core2 = __esm({
 });
 
 // src/index.ts
-var import_busboy = __toESM(require_lib(), 1);
 import http from "node:http";
 import fs2 from "node:fs";
 import fsp from "node:fs/promises";
@@ -20165,6 +20164,189 @@ import os from "node:os";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { execFile } from "node:child_process";
+
+// src/lyrics.ts
+var secs = (s) => {
+  const [m, x] = s.split(":");
+  return Number(m) * 60 + Number(x);
+};
+var fmtT = (t) => {
+  const cs = Math.max(0, Math.round(t * 100)), m = Math.floor(cs / 6e3), s = cs % 6e3 / 100;
+  return `${String(m).padStart(2, "0")}:${s.toFixed(2).padStart(5, "0")}`;
+};
+var toLrc = (l) => l.map((x) => `[${fmtT(x.t)}] ${x.text}`).join("\n");
+var parseLrc = (lrc) => lrc.split(/\r?\n/).flatMap((raw) => {
+  const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
+  return m ? [{ t: secs(m[1]), text: m[2] }] : [];
+});
+function wordsToLines(raw) {
+  const lines = [];
+  let cur = null;
+  const flush = (hard) => {
+    if (cur) {
+      lines.push({ t: cur.t, text: cur.text, hard });
+      cur = null;
+    } else if (hard && lines.length) lines[lines.length - 1].hard = true;
+  };
+  for (const tk of parseLrc(raw)) {
+    const text = tk.text.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (/^[[(].*[\])]$/.test(text)) {
+      flush(true);
+      continue;
+    }
+    text.split(/[♪♫]+/).forEach((part, i) => {
+      if (i > 0) flush(true);
+      const w = part.trim();
+      if (!w) return;
+      if (cur) {
+        const gap = tk.t - cur.last - (0.25 + 0.06 * cur.lastLen);
+        if (gap > 0.9 || cur.text.length + 1 + w.length > 56) flush(false);
+      }
+      if (cur) cur.text += /^[,.!?;:…'")\]]+$/.test(w) ? w : " " + w;
+      else cur = { t: tk.t, text: w, last: tk.t, lastLen: w.length };
+      if (cur) {
+        cur.last = tk.t;
+        cur.lastLen = w.length;
+      }
+    });
+  }
+  flush(false);
+  return lines;
+}
+function cleanLines(lines) {
+  const out = [];
+  for (const l of lines) {
+    const text = l.text.replace(/\s+/g, " ").trim();
+    if (!text || /^[\s.,\-–!?]+$/.test(text)) continue;
+    if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
+    const n = out.length;
+    if (n >= 5 && [1, 2, 3, 4, 5].every((k) => out[n - k].text === text)) continue;
+    out.push({ ...l, text });
+  }
+  return out;
+}
+function mergeShortLines(lines) {
+  const out = lines.map((l) => ({ ...l }));
+  for (let i = 0; i < out.length - 1; ) {
+    const a = out[i], b = out[i + 1], gap = b.t - a.t;
+    const short = a.text.split(" ").length <= 2 || a.text.length < 12;
+    const merged = a.text.length + 1 + b.text.length;
+    if (!a.hard && (short && gap < 3 || gap < 1.3) && merged <= 70) {
+      a.text += " " + b.text;
+      a.hard = b.hard;
+      out.splice(i + 1, 1);
+    } else i++;
+  }
+  return out;
+}
+function beatGrid(wav) {
+  let off = 12, at = -1, len = 0;
+  while (off + 8 <= wav.length) {
+    const id = wav.toString("ascii", off, off + 4), n = wav.readUInt32LE(off + 4);
+    if (id === "data") {
+      at = off + 8;
+      len = Math.min(n, wav.length - at);
+      break;
+    }
+    off += 8 + n + (n & 1);
+  }
+  if (at < 0) return null;
+  const HOP = 160, frames = Math.floor(len / 2 / HOP);
+  if (frames < 800) return null;
+  const low = new Float64Array(frames), full = new Float64Array(frames);
+  let y = 0;
+  for (let f = 0; f < frames; f++) {
+    let sl = 0, sf = 0;
+    for (let i = 0; i < HOP; i++) {
+      const x = wav.readInt16LE(at + 2 * (f * HOP + i)) / 32768;
+      y += 0.0785 * (x - y);
+      sl += y * y;
+      sf += x * x;
+    }
+    low[f] = Math.log(sl + 1e-7);
+    full[f] = Math.log(sf + 1e-7);
+  }
+  const raw = new Float64Array(frames);
+  for (let f = 1; f < frames; f++) raw[f] = Math.max(0, low[f] - low[f - 1]) + 0.6 * Math.max(0, full[f] - full[f - 1]);
+  const avg = (a, w) => {
+    const o2 = new Float64Array(a.length), c = new Float64Array(a.length + 1);
+    for (let i = 0; i < a.length; i++) c[i + 1] = c[i] + a[i];
+    for (let i = 0; i < a.length; i++) {
+      const lo = Math.max(0, i - w), hi = Math.min(a.length, i + w + 1);
+      o2[i] = (c[hi] - c[lo]) / (hi - lo);
+    }
+    return o2;
+  };
+  const sm = avg(raw, 1), loc = avg(raw, 25);
+  const o = new Float64Array(frames);
+  for (let f = 0; f < frames; f++) o[f] = Math.max(0, sm[f] - loc[f]);
+  const LMIN = 33, LMAX = 100;
+  const r = [];
+  for (let lag = 0; lag <= LMAX + 1; lag++) {
+    let s = 0;
+    for (let f = 0; f + lag < frames; f++) s += o[f] * o[f + lag];
+    r[lag] = s / (frames - lag);
+  }
+  let best = -1, bestScore = 0, sum = 0;
+  for (let lag = LMIN; lag <= LMAX; lag++) {
+    sum += r[lag];
+    const bpm = 6e3 / lag, w = Math.exp(-0.5 * (Math.log2(bpm / 100) / 0.9) ** 2);
+    if (r[lag] * w > bestScore) {
+      bestScore = r[lag] * w;
+      best = lag;
+    }
+  }
+  if (best < 0 || best <= LMIN || best >= LMAX) return null;
+  const strength = r[best] / (sum / (LMAX - LMIN + 1));
+  if (strength < 1.8) return null;
+  const d = r[best - 1] - 2 * r[best] + r[best + 1];
+  const P = d < 0 ? best + 0.5 * (r[best - 1] - r[best + 1]) / d : best;
+  let phase = 0, ps = -1;
+  for (let p = 0; p < Math.ceil(P); p++) {
+    let s = 0;
+    for (let k = 0; p + k * P < frames - 1; k++) s += o[Math.round(p + k * P)];
+    if (s > ps) {
+      ps = s;
+      phase = p;
+    }
+  }
+  return { phase: phase / 100, step: P / 100, bpm: 6e3 / P, strength };
+}
+function snapToBeats(lines, g, tol = 0.12) {
+  const half = g.step / 2;
+  let prev = -1;
+  for (const l of lines) {
+    const gt = g.phase + Math.round((l.t - g.phase) / half) * half;
+    if (Math.abs(gt - l.t) <= tol && gt > prev + 0.05) l.t = Math.max(0, gt);
+    prev = l.t;
+  }
+}
+function finishRecognised(raw, grid) {
+  const lines = mergeShortLines(cleanLines(wordsToLines(raw)));
+  if (grid) snapToBeats(lines, grid);
+  return lines.length >= 4 ? toLrc(lines) : null;
+}
+function splitNotes(lrc) {
+  const src = parseLrc(lrc);
+  if (!src.some((l) => /[♪♫]/.test(l.text))) return lrc;
+  const out = [];
+  src.forEach((l, i) => {
+    const parts = l.text.split(/[♪♫]+/).map((p) => p.trim()).filter(Boolean);
+    if (!parts.length) return;
+    const next = src[i + 1]?.t ?? l.t + 4, span = Math.max(0.5, Math.min(next - l.t, 8));
+    const total = parts.reduce((a, p) => a + p.length + 1, 0);
+    let acc = 0;
+    for (const p of parts) {
+      out.push({ t: l.t + span * acc / total, text: p });
+      acc += p.length + 1;
+    }
+  });
+  return toLrc(out);
+}
+
+// src/index.ts
+var import_busboy = __toESM(require_lib(), 1);
 import { DatabaseSync } from "node:sqlite";
 
 // node_modules/music-metadata/lib/index.js
@@ -20637,45 +20819,15 @@ var run1 = (bin, args, timeout) => new Promise((done) => {
   } catch {
   }
 });
-var lrcSecs = (t) => {
-  const [m, sec] = t.split(":");
-  return Number(m) * 60 + Number(sec);
-};
-function mergeShortLines(lines) {
-  const out = lines.map((l) => ({ ...l }));
-  for (let i = 0; i < out.length - 1; ) {
-    const a = out[i], b = out[i + 1], gap = lrcSecs(b.t) - lrcSecs(a.t);
-    const short = a.text.split(" ").length <= 2 || a.text.length < 12;
-    const merged = a.text.length + 1 + b.text.length;
-    if ((short && gap < 3 || gap < 1.3) && merged <= 70) {
-      a.text += " " + b.text;
-      out.splice(i + 1, 1);
-    } else i++;
+db.exec("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)");
+if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
+  for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
+    const fixed = splitNotes(r.text);
+    if (fixed !== r.text) run("UPDATE lyrics SET text=? WHERE trackId=?", fixed, r.trackId);
   }
-  return out;
+  run("INSERT INTO kv(k,v) VALUES('lyrics-notes-v1','1')");
 }
-var lrcLines = (lrc) => lrc.split(/\r?\n/).flatMap((raw) => {
-  const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
-  return m ? [{ t: m[1], text: m[2] }] : [];
-});
-var lrcText = (l) => l.map((x) => `[${x.t}] ${x.text}`).join("\n");
-for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
-  const fixed = lrcText(mergeShortLines(lrcLines(r.text)));
-  if (fixed !== r.text.trim()) run("UPDATE lyrics SET text=? WHERE trackId=?", fixed, r.trackId);
-}
-function cleanRecognised(lrc) {
-  const out = [];
-  for (const l of lrcLines(lrc)) {
-    const text = l.text.replace(/\s+/g, " ").trim();
-    if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
-    if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
-    const n = out.length;
-    if (n >= 5 && [1, 2, 3, 4, 5].every((k) => out[n - k].text === text)) continue;
-    out.push({ t: l.t, text });
-  }
-  const merged = mergeShortLines(out);
-  return merged.length >= 4 ? lrcText(merged) : null;
-}
+var BEAT_SNAP = process.env.JUICE_BEAT_SNAP !== "0";
 async function recognise(id) {
   const redo = asrRedo.delete(id);
   const r = get("SELECT path,title FROM tracks WHERE id=? AND " + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
@@ -20705,7 +20857,7 @@ async function recognise(id) {
       run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
       return "skip";
     }
-    const base = ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"];
+    const base = ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "1", "-sow", "-mc", "0", "-np"];
     const vad = await vadModel();
     let w = await run1(WHISPER_BIN, vad ? [...base, "--vad", "--vad-model", vad] : base, WHISPER_TIMEOUT);
     if (vad && w.err && w.err.code !== "ENOENT" && !w.err.killed) {
@@ -20727,7 +20879,12 @@ async function recognise(id) {
       console.warn("lyrics: recognition failed for", r.title);
       return "skip";
     }
-    const text = cleanRecognised(await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""));
+    let grid = null;
+    if (BEAT_SNAP) try {
+      grid = beatGrid(await fsp.readFile(stem2 + ".wav"));
+    } catch {
+    }
+    const text = finishRecognised(await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""), grid);
     if (!text) return "skip";
     run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
     return "done";
