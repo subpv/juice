@@ -20374,6 +20374,7 @@ CREATE TABLE IF NOT EXISTS plays(id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT
 CREATE INDEX IF NOT EXISTS plays_user ON plays(user, at);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS playlists(user TEXT, id TEXT, name TEXT, trackIds TEXT, PRIMARY KEY(user, id));
+CREATE TABLE IF NOT EXISTS positions(user TEXT, trackId TEXT, pos REAL, at INTEGER, PRIMARY KEY(user, trackId));
 `);
 try {
   db.exec("ALTER TABLE tracks ADD COLUMN sha TEXT");
@@ -20381,6 +20382,10 @@ try {
 }
 try {
   db.exec("ALTER TABLE playlists ADD COLUMN transition TEXT");
+} catch {
+}
+try {
+  db.exec("ALTER TABLE tracks ADD COLUMN audiobook INTEGER DEFAULT 0");
 } catch {
 }
 for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
@@ -20634,6 +20639,7 @@ var trackJson = (r) => ({
   hasCover: !!r.hasCover,
   uploadedBy: r.uploadedBy ?? "library",
   added: r.mtime ?? 0,
+  audiobook: r.audiobook ? true : void 0,
   lufs: r.lufs ?? void 0,
   // integrated loudness; apps use it to even out volume between songs
   rev: r.edited > 1 ? r.edited : void 0
@@ -20956,6 +20962,7 @@ function editTrack(id, b) {
     Date.now(),
     id
   );
+  if (typeof b.audiobook === "boolean") run("UPDATE tracks SET audiobook=? WHERE id=?", b.audiobook ? 1 : 0, id);
   artistMap = null;
 }
 async function setCover(id, data) {
@@ -21094,6 +21101,18 @@ async function api(req, res, url) {
     if (!get("SELECT id FROM tracks WHERE id=?", String(trackId))) return json(res, 404, { error: "unknown track" });
     const last = get("SELECT trackId,at FROM plays WHERE user=? ORDER BY id DESC LIMIT 1", user);
     if (!(last && last.trackId === trackId && Date.now() - last.at < 2e4)) run("INSERT INTO plays(user,trackId,at) VALUES(?,?,?)", user, String(trackId), Date.now());
+    return json(res, 200, { ok: true });
+  }
+  if (p === "/api/positions" && m === "GET") {
+    return json(res, 200, Object.fromEntries(all("SELECT trackId,pos,at FROM positions WHERE user=? ORDER BY at DESC", user).map((r) => [r.trackId, { pos: r.pos, at: r.at }])));
+  }
+  if (p === "/api/positions" && m === "PUT") {
+    const { trackId = "", pos = 0 } = await readJson(req);
+    const t = get("SELECT duration FROM tracks WHERE id=?", String(trackId));
+    if (!t) return json(res, 404, { error: "unknown track" });
+    const at = Math.max(0, Number(pos) || 0);
+    if (at < 5 || at > t.duration - 10) run("DELETE FROM positions WHERE user=? AND trackId=?", user, String(trackId));
+    else run("INSERT INTO positions(user,trackId,pos,at) VALUES(?,?,?,?) ON CONFLICT(user,trackId) DO UPDATE SET pos=excluded.pos,at=excluded.at", user, String(trackId), at, Date.now());
     return json(res, 200, { ok: true });
   }
   if (p === "/api/home" && m === "GET") {

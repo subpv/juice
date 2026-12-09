@@ -2,7 +2,7 @@ import { computed } from '@preact/signals';
 import { Cover, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
-import { home, liked, loading, player, playlists, session, tracks, trackById, view } from './store';
+import { home, liked, loading, player, playlists, positions, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
 
 function albumsOf(list: Track[], max: number) {
@@ -21,6 +21,8 @@ const addedAlbums = computed(() => {
   }
   return [...byAlbum.entries()].sort((a, b) => b[1].at - a[1].at).slice(0, 14).map(([name, e]) => [name, e.list] as [string, Track[]]);
 });
+const continueList = computed(() => Object.entries(positions.value).sort((a, b) => b[1].at - a[1].at)
+  .map(([id]) => trackById.value.get(id)).filter((t): t is Track => !!t?.audiobook).slice(0, 12));
 const jumpBack = computed(() => albumsOf(recentTracks.value, 14));
 
 function Shelf({ title, children }: { title: string; children: preact.ComponentChildren }) {
@@ -82,6 +84,7 @@ export function Home() {
           ))}
         </div>
       )}
+      {continueList.value.length > 0 && <Shelf title="Continue listening">{continueList.value.map((t, i) => <TrackCard t={t} list={[t]} i={i} />)}</Shelf>}
       {jumpBack.value.length > 0 && <Shelf title="Jump back in">{jumpBack.value.map(([n, l], i) => <AlbumCard name={n} list={l} i={i} />)}</Shelf>}
       <Shelf title="Recently added">{addedAlbums.value.map(([n, l], i) => <AlbumCard name={n} list={l} i={i} />)}</Shelf>
       {topTracks.value.length >= 4 && <Shelf title="Your top songs · last 30 days">{topTracks.value.slice(0, 16).map((t, i) => <TrackCard t={t} list={topTracks.value} i={i} />)}</Shelf>}

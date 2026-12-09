@@ -62,3 +62,8 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 ## Playlist transitions and artist pictures
 - `GET /api/playlists` items carry `transition` (`null` or `{style:"fade", secs:1-15}`); `PUT /api/playlists/:id` accepts the same field.
 - `GET /api/artist-images` lists `{key, rev}`; `GET /api/artists/image?key=…` serves one; `PUT` (raw image body) sets it; `DELETE` removes it.
+
+## Hörspiele (audiobooks)
+- `PATCH /api/tracks` / `PATCH /api/tracks/:id` accept `audiobook: true|false` (database flag, not a file tag). Tracks then carry `audiobook: true`.
+- `GET /api/positions` → `{ trackId: { pos, at } }` for the signed-in user (where they stopped, seconds).
+- `PUT /api/positions` `{ trackId, pos }` saves the spot; under 5 s or within the last 10 s of the track it deletes the bookmark.

@@ -32,14 +32,17 @@ const PlayAll = ({ list, source }: { list: Track[]; source?: string }) => (
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 type SongSort = 'title' | 'artist' | 'recent';
 const songSort = signal<SongSort>((localStorage.getItem('juice.sort') as SongSort) || 'title');
+const music = computed(() => tracks.value.filter((t) => !t.audiobook));
+const hoerspiele = computed(() => tracks.value.filter((t) => t.audiobook));
 const sortedSongs = computed(() => {
-  const by = songSort.value, l = [...tracks.value];
+  const by = songSort.value, l = [...music.value];
   if (by === 'recent') return l.sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
   if (by === 'artist') return l.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || byTrackNo(a, b));
   return l.sort((a, b) => collator.compare(a.title, b.title));
 });
-const albumGroups = computed(() => groupBy(tracks.value, 'album'));
-const artistList = computed(() => artistIndex(tracks.value));
+const albumGroups = computed(() => groupBy(music.value, 'album'));
+const hoerGroups = computed(() => groupBy(hoerspiele.value, 'album'));
+const artistList = computed(() => artistIndex(music.value));
 
 export function Songs() {
   const list = sortedSongs.value;
@@ -86,7 +89,19 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
     </div>
   );
 }
-export const Albums = () => (<><LibTabs /><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
+const albumsMode = signal<'music' | 'hoer'>('music');
+export const Albums = () => (
+  <>
+    <LibTabs />
+    <PageHead title={albumsMode.value === 'hoer' ? 'Hörspiele' : 'Albums'} />
+    {hoerGroups.value.length > 0 && (
+      <div class="chips sorts" role="tablist" aria-label="Albums or Hörspiele">
+        {([['music', 'Music'], ['hoer', 'Hörspiele']] as const).map(([k, label]) => <button class={'chip' + (albumsMode.value === k ? ' on' : '')} onClick={() => (albumsMode.value = k)}>{label}</button>)}
+      </div>
+    )}
+    <Grid kind="album" groups={albumsMode.value === 'hoer' && hoerGroups.value.length ? hoerGroups.value : albumGroups.value} />
+  </>
+);
 export function Artists() {
   const list = artistList.value;
   return (

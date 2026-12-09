@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
+  positions,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -141,7 +142,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
           <Cover src={t.cover} size={44} />
           <div class="meta">
             <div class="title">{t.title}</div>
-            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.artist}</div>
+            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.audiobook && positions.value[t.id] ? <span class="resume">Continue at {fmt(positions.value[t.id].pos)} · </span> : null}{t.artist}</div>
           </div>
           <div class="muted album">{t.album}</div>
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>

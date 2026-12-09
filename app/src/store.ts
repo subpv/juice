@@ -41,6 +41,7 @@ export function logout() {
   localStorage.removeItem('juice.last');
   localStorage.removeItem('juice.lib');
   home.value = null;
+  positions.value = {};
   artistImages.value = {};
   backend = null;
 }
@@ -59,6 +60,7 @@ export async function refresh() {
   error.value = '';
   try {
     loadHome();
+    loadPositions();
     if (backend instanceof HttpBackend) backend.listArtistImages().then((m) => (artistImages.value = m)).catch(() => {});
     const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
     tracks.value = t;
@@ -90,6 +92,25 @@ async function loadHome() {
     const r = await fetch(`${s.serverUrl}/api/home`, { headers: { Authorization: `Bearer ${s.token}` } });
     if (r.ok) home.value = await r.json();
   } catch { /* offline: keep what we have */ }
+}
+/** Where the user stopped in each Hörspiel track (seconds), newest first. */
+export const positions = signal<Record<string, { pos: number; at: number }>>({});
+async function loadPositions() {
+  const s = session.value;
+  if (!s) return;
+  try {
+    const r = await fetch(`${s.serverUrl}/api/positions`, { headers: { Authorization: `Bearer ${s.token}` } });
+    if (r.ok) positions.value = await r.json();
+  } catch { /* offline: keep what we have */ }
+}
+export function savePosition(t: Track, pos: number) {
+  const s = session.value;
+  if (!s || !t.audiobook || !isFinite(pos)) return;
+  const done = pos < 5 || pos > t.duration - 10; // barely started or finished: no bookmark
+  const m = { ...positions.value };
+  if (done) delete m[t.id]; else m[t.id] = { pos, at: Date.now() };
+  positions.value = m;
+  fetch(`${s.serverUrl}/api/positions`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ trackId: t.id, pos }), keepalive: true }).catch(() => {});
 }
 function reportPlay(trackId: string) {
   const s = session.value;
@@ -216,7 +237,7 @@ class Player {
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
     effect(() => { this.queue.value; this.index.value; this.persist(); });
-    document.addEventListener('visibilitychange', () => document.hidden && this.persist());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) return; this.persist(); const c = this.current.value; if (c?.audiobook && !this.audio.paused) savePosition(c, this.audio.currentTime); });
   }
 
   /** Output level of a track: your volume, lowered for loud masters (loudness normalisation). The element can only be turned down, never up. */
@@ -229,7 +250,7 @@ class Player {
   /** Hook all events of one <audio> element. Handlers ignore it once it is no longer the active element (crossfade). */
   private bind(a: HTMLAudioElement) {
     const live = () => a === this.audio;
-    let lastSave = 0;
+    let lastSave = 0, lastBookmark = 0;
     a.addEventListener('timeupdate', () => {
       if (!live()) return;
       // count a play once ~30 s (or most of a short track) were actually listened to – seeking doesn't count
@@ -248,6 +269,7 @@ class Player {
       }
       this.maybeCrossfade(a);
       if (Date.now() - lastSave > 5000) { lastSave = Date.now(); this.persist(); }
+      if (cur?.audiobook && !a.paused && Date.now() - lastBookmark > 10000) { lastBookmark = Date.now(); savePosition(cur, a.currentTime); }
     });
     a.addEventListener('waiting', () => live() && (this.buffering.value = true));
     for (const ev of ['playing', 'canplay', 'pause', 'error', 'emptied']) a.addEventListener(ev, () => live() && (this.buffering.value = false));
@@ -255,8 +277,8 @@ class Player {
     a.addEventListener('seeked', () => live() && this.pushPosition());
     a.addEventListener('play', () => live() && (this.playing.value = true));
     // A pause is always respected (you, a headset, or another app such as YouTube taking over the sound).
-    a.addEventListener('pause', () => { if (!live()) return; this.playing.value = false; this.persist(); });
-    a.addEventListener('ended', () => live() && this.next(true));
+    a.addEventListener('pause', () => { if (!live()) return; this.playing.value = false; this.persist(); const c = this.current.value; if (c?.audiobook && !a.ended) savePosition(c, a.currentTime); });
+    a.addEventListener('ended', () => { if (!live()) return; const c = this.current.value; if (c?.audiobook) savePosition(c, c.duration); this.next(true); });
     a.addEventListener('error', () => {
       if (!live()) return;
       showToast('Cannot play this file');
@@ -272,7 +294,7 @@ class Player {
     return crossfadeSecs.value ? { style: 'fade', secs: crossfadeSecs.value } : null;
   }
   private maybeCrossfade(a: HTMLAudioElement) {
-    if (this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration)) return;
+    if (this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration) || this.current.value?.audiobook) return;
     const tr = this.transition();
     if (!tr) return;
     const x = tr.secs;
@@ -352,6 +374,8 @@ class Player {
   private load(i: number): void {
     const t = this.queue.value[i];
     if (!t) return;
+    const prev = this.current.value;
+    if (prev?.audiobook && prev.id !== t.id && this.audio.src) savePosition(prev, this.audio.currentTime);
     this.index.value = i;
     this.position.value = 0;
     this.listened = 0; this.lastT = 0; this.counted = '';
@@ -407,6 +431,8 @@ class Player {
       step();
     }, { once: true });
     setTimeout(restore, 8000); // safety: never stay silent
+    const bm = t.audiobook ? positions.value[t.id] : undefined;
+    if (bm) a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = Math.max(0, bm.pos - 3); }, { once: true }); // a few seconds back to pick the thread up again
     a.play().catch(() => {});
   }
   private loadTok = 0;

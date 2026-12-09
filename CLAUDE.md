@@ -14,6 +14,8 @@ Personal music streaming for the owner + one friend. Server on TrueNAS SCALE (`j
 - Android Auto: `JuiceBrowserService.java` (MediaBrowserService: Home/Playlists/Albums/Songs) + `AutoPlugin.java` + `app/src/auto.ts` bridge; audio stays in the WebView. Compiles, but NOT tested on a car/head unit (sideloaded apps also need Android Auto developer mode + "Unknown sources").
 - Per-playlist transition (Default or Smooth blend) is `app/src/fxui.tsx` + `Player.maybeCrossfade`. No WebAudio on purpose: an equaliser/filter/echo graph made the sound stop on Android, so keep playback on plain `<audio>` elements.
 
+- Hörspiele: `tracks.audiobook` flag (set in the album/song edit sheet), per-user bookmarks in `positions` (`/api/positions`). Player saves every 10 s / on pause / on track change, resumes 3 s earlier, no crossfade. Hörspiele are kept out of Songs/Albums/Artists (Albums has a Music/Hörspiele chip) and appear under "Continue listening" on Home.
+
 ## Check your work
 - `cd app && npx tsc --noEmit && npx vite build`
 - `cd server && npx tsc --noEmit && npm run build`
