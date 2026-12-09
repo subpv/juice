@@ -255,20 +255,40 @@ const run1 = (bin: string, args: string[], timeout: number) => new Promise<{ err
   if (cp.pid) try { os.setPriority(cp.pid, 19); } catch { /* not allowed: fine */ }
 });
 
-/** whisper's LRC → cleaned LRC (no "[Music]" tags, no endless repeats, no sign-off phrases); null if there is nothing sung. */
+const lrcSecs = (t: string) => { const [m, sec] = t.split(':'); return Number(m) * 60 + Number(sec); };
+/** Orphan words ("yeah", "oh") or lines shown for about a second make the lyrics flicker: join them with the line that follows. Safe to run again on its own output. */
+function mergeShortLines(lines: { t: string; text: string }[]) {
+  const out = lines.map((l) => ({ ...l }));
+  for (let i = 0; i < out.length - 1;) {
+    const a = out[i], b = out[i + 1], gap = lrcSecs(b.t) - lrcSecs(a.t);
+    const short = a.text.split(' ').length <= 2 || a.text.length < 12;
+    const merged = a.text.length + 1 + b.text.length;
+    if (((short && gap < 3) || gap < 1.3) && merged <= 70) { a.text += ' ' + b.text; out.splice(i + 1, 1); } // stay on i: the result may still be short
+    else i++;
+  }
+  return out;
+}
+const lrcLines = (lrc: string) => lrc.split(/\r?\n/).flatMap((raw) => { const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/); return m ? [{ t: m[1], text: m[2] }] : []; });
+const lrcText = (l: { t: string; text: string }[]) => l.map((x) => `[${x.t}] ${x.text}`).join('\n');
+// texts recognised before the merging existed get the same treatment once at start
+for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
+  const fixed = lrcText(mergeShortLines(lrcLines(r.text)));
+  if (fixed !== r.text.trim()) run('UPDATE lyrics SET text=? WHERE trackId=?', fixed, r.trackId);
+}
+
+/** whisper's LRC → cleaned LRC (no "[Music]" tags, no endless repeats, no sign-off phrases, no flickering mini lines); null if there is nothing sung. */
 function cleanRecognised(lrc: string): string | null {
   const out: { t: string; text: string }[] = [];
-  for (const raw of lrc.split(/\r?\n/)) {
-    const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
-    if (!m) continue;
-    const text = m[2].replace(/\s+/g, ' ').trim();
+  for (const l of lrcLines(lrc)) {
+    const text = l.text.replace(/\s+/g, ' ').trim();
     if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
     if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
     const n = out.length;
     if (n >= 3 && out[n - 1].text === text && out[n - 2].text === text && out[n - 3].text === text) continue; // loop
-    out.push({ t: m[1], text });
+    out.push({ t: l.t, text });
   }
-  return out.length >= 4 ? out.map((l) => `[${l.t}] ${l.text}`).join('\n') : null;
+  const merged = mergeShortLines(out);
+  return merged.length >= 4 ? lrcText(merged) : null;
 }
 
 async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {

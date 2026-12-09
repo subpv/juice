@@ -20615,19 +20615,44 @@ var run1 = (bin, args, timeout) => new Promise((done) => {
   } catch {
   }
 });
+var lrcSecs = (t) => {
+  const [m, sec] = t.split(":");
+  return Number(m) * 60 + Number(sec);
+};
+function mergeShortLines(lines) {
+  const out = lines.map((l) => ({ ...l }));
+  for (let i = 0; i < out.length - 1; ) {
+    const a = out[i], b = out[i + 1], gap = lrcSecs(b.t) - lrcSecs(a.t);
+    const short = a.text.split(" ").length <= 2 || a.text.length < 12;
+    const merged = a.text.length + 1 + b.text.length;
+    if ((short && gap < 3 || gap < 1.3) && merged <= 70) {
+      a.text += " " + b.text;
+      out.splice(i + 1, 1);
+    } else i++;
+  }
+  return out;
+}
+var lrcLines = (lrc) => lrc.split(/\r?\n/).flatMap((raw) => {
+  const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
+  return m ? [{ t: m[1], text: m[2] }] : [];
+});
+var lrcText = (l) => l.map((x) => `[${x.t}] ${x.text}`).join("\n");
+for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
+  const fixed = lrcText(mergeShortLines(lrcLines(r.text)));
+  if (fixed !== r.text.trim()) run("UPDATE lyrics SET text=? WHERE trackId=?", fixed, r.trackId);
+}
 function cleanRecognised(lrc) {
   const out = [];
-  for (const raw of lrc.split(/\r?\n/)) {
-    const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
-    if (!m) continue;
-    const text = m[2].replace(/\s+/g, " ").trim();
+  for (const l of lrcLines(lrc)) {
+    const text = l.text.replace(/\s+/g, " ").trim();
     if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
     if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
     const n = out.length;
     if (n >= 3 && out[n - 1].text === text && out[n - 2].text === text && out[n - 3].text === text) continue;
-    out.push({ t: m[1], text });
+    out.push({ t: l.t, text });
   }
-  return out.length >= 4 ? out.map((l) => `[${l.t}] ${l.text}`).join("\n") : null;
+  const merged = mergeShortLines(out);
+  return merged.length >= 4 ? lrcText(merged) : null;
 }
 async function recognise(id) {
   const r = get("SELECT path,title FROM tracks WHERE id=? AND " + asrEligible, id);
