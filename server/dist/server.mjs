@@ -21138,7 +21138,7 @@ var wrappedYear = () => {
   return z.m === 12 ? z.y : null;
 };
 function wrapped(user) {
-  const year = wrappedYear();
+  const nowZ = zoned(wrapNow()), year = nowZ.m === 12 ? nowZ.y : null;
   if (!year) return { available: false };
   const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
     WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
@@ -21193,6 +21193,7 @@ function wrapped(user) {
   return {
     available: true,
     year,
+    daysLeft: 31 - nowZ.d,
     plays,
     minutes: Math.round(seconds / 60),
     songs: songs.size,

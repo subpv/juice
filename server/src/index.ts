@@ -435,7 +435,7 @@ function zoned(d: Date) {
 }
 const wrappedYear = () => { const z = zoned(wrapNow()); return z.m === 12 ? z.y : null; };
 function wrapped(user: string) {
-  const year = wrappedYear();
+  const nowZ = zoned(wrapNow()), year = nowZ.m === 12 ? nowZ.y : null;
   if (!year) return { available: false };
   const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
     WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
@@ -472,7 +472,7 @@ function wrapped(user: string) {
   const part = (Object.entries(parts) as [string, number][]).sort((a, b) => b[1] - a[1])[0];
   const genreTotal = [...genres.values()].reduce((a, b) => a + b, 0);
   return {
-    available: true, year, plays, minutes: Math.round(seconds / 60), songs: songs.size, artists: artists.size, daysListened: days.size, streak,
+    available: true, year, daysLeft: 31 - nowZ.d, plays, minutes: Math.round(seconds / 60), songs: songs.size, artists: artists.size, daysListened: days.size, streak,
     topSongs: top(songs, 5).map(([id, n]) => ({ id, n })),
     topArtists: top(artists, 5).map(([name, n]) => ({ name, n, trackId: best(artistTracks.get(name)) })),
     topAlbums: top(albums, 5).map(([name, n]) => ({ name, n, artist: albumArtist.get(name), trackId: best(albumTracks.get(name)) })),

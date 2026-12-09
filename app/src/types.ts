@@ -74,7 +74,7 @@ export const LIVE_OPTIONS: [LiveChoice, string][] = [['studio', 'Normal song'], 
 
 /** The yearly look-back from /api/wrapped (only filled in December). */
 export interface Wrapped {
-  available: boolean; year?: number; plays?: number; minutes?: number; songs?: number; artists?: number; daysListened?: number; streak?: number;
+  available: boolean; year?: number; daysLeft?: number; plays?: number; minutes?: number; songs?: number; artists?: number; daysListened?: number; streak?: number;
   topSongs?: { id: string; n: number }[];
   topArtists?: { name: string; n: number; trackId?: string }[];
   topAlbums?: { name: string; n: number; artist?: string; trackId?: string }[];

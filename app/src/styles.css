@@ -593,3 +593,5 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .w-confetti i{position:absolute;top:-24px;border-radius:2px;opacity:0;animation:wfall linear infinite}
 @keyframes wfall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:1;transform:translateY(110vh) rotate(540deg)}}
 @media (prefers-reduced-motion:reduce){.w-bg i,.w-confetti i,.w-cover,.w-huge,.w-list li{animation:none}.w-confetti{display:none}}
+.w-mute{position:absolute;top:calc(26px + env(safe-area-inset-top));right:56px;color:#fff;z-index:2}
+.wrapped .w-close,.wrapped .w-mute{z-index:5}

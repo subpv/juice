@@ -31,3 +31,5 @@ export const X = P('M18 6 6 18M6 6l12 12', false);
 export const Grip = P('M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', false);
 export const Queue = P('M3 6h13M3 12h13M3 18h7M18 15v6M15 18h6', false);
 export const Chat = P('M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', false);
+export const Volume = P('M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13', false);
+export const Mute = P('M11 5 6 9H3v6h3l5 4V5zM16 9l5 6M21 9l-5 6', false);

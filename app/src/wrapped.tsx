@@ -28,6 +28,29 @@ function Confetti() {
   const bits = useMemo(() => Array.from({ length: 46 }, (_, k) => ({ x: (k * 37) % 100, d: (k % 9) * 0.18, t: 2.6 + (k % 5) * 0.45, c: CONFETTI[k % CONFETTI.length], r: (k * 53) % 360, w: 6 + (k % 3) * 3 })), []);
   return <div class="w-confetti" aria-hidden="true">{bits.map((b) => <i style={{ left: `${b.x}%`, background: b.c, width: b.w, height: b.w * 1.6, animationDelay: `${b.d}s`, animationDuration: `${b.t}s`, rotate: `${b.r}deg` }} />)}</div>;
 }
+/** Background music for the story: the listener's own favourites, fading from song to song. */
+function useSoundtrack(wanted: Track | undefined, muted: boolean, held: boolean) {
+  const cur = useRef<{ a: HTMLAudioElement; id: string } | null>(null);
+  const level = () => Math.min(1, player.volume.value * 0.75);
+  const fade = (a: HTMLAudioElement, to: number, ms: number, done?: () => void) => {
+    const from = a.volume, t0 = performance.now();
+    const step = () => { const k = Math.min(1, (performance.now() - t0) / ms); a.volume = Math.max(0, Math.min(1, from + (to - from) * k)); if (k < 1) requestAnimationFrame(step); else done?.(); };
+    step();
+  };
+  useEffect(() => {
+    const old = cur.current;
+    if (!wanted || muted) { if (old) { cur.current = null; fade(old.a, 0, 400, () => old.a.pause()); } return; }
+    if (old?.id === wanted.id) { if (old.a.paused && !held) old.a.play().catch(() => {}); return; }
+    if (old) fade(old.a, 0, 700, () => old.a.pause());
+    const a = new Audio(wanted.url);
+    a.volume = 0; a.loop = true; a.preload = 'auto';
+    a.addEventListener('loadedmetadata', () => { if (a.duration > 60) a.currentTime = a.duration * 0.25; }, { once: true }); // start in the middle of the song, not at the intro
+    cur.current = { a, id: wanted.id };
+    a.play().then(() => fade(a, level(), 1400)).catch(() => {});
+  }, [wanted?.id, muted]);
+  useEffect(() => { const c = cur.current; if (!c) return; if (held) c.a.pause(); else if (!muted) c.a.play().catch(() => {}); }, [held]);
+  useEffect(() => () => { const c = cur.current; cur.current = null; if (c) { c.a.pause(); c.a.src = ''; } }, []);
+}
 const SECS: Record<string, number> = { w0: 4.5, w1: 6, w2: 6.5, w3: 7, w4: 6.5, w5: 6.5, w6: 6, w7: 7 };
 const PART: Record<string, [string, string]> = {
   morning: ['Early bird', 'Most of your music played in the morning.'],
@@ -41,6 +64,12 @@ export function Wrapped() {
   const [err, setErr] = useState('');
   const [i, setI] = useState(0);
   const close = () => (wrappedOpen.value = false);
+  const [muted, setMuted] = useState(localStorage.getItem('juice.wrappedMute') === '1');
+  useEffect(() => { // the main player rests while the story plays, and carries on afterwards
+    const was = player.playing.value, id = player.current.value?.id;
+    if (was) player.userPause();
+    return () => { if (was && player.current.value?.id === id && player.audio.paused) player.audio.play().catch(() => {}); };
+  }, []);
   useEffect(() => { account().wrapped().then(setD).catch((e) => setErr(e?.message || 'Could not load')); }, []);
 
   const T = (id?: string) => (id ? trackById.value.get(id) : undefined);
@@ -48,7 +77,7 @@ export function Wrapped() {
   if (d?.available && d.year) {
     const year = d.year, plays = d.plays ?? 0;
     const songs = (d.topSongs ?? []).map((x) => ({ t: T(x.id), n: x.n })).filter((x): x is { t: Track; n: number } => !!x.t);
-    slides.push({ cls: 'w0', body: <><div class="w-kicker">Juice</div><div class="w-huge">{year}</div><div class="w-title">Wrapped</div><p class="w-sub">Your year in music</p></> });
+    slides.push({ cls: 'w0', body: <><div class="w-kicker">Juice</div><div class="w-huge">{year}</div><div class="w-title">Wrapped</div><p class="w-sub">Your year in music</p>{(d.daysLeft ?? 0) > 0 && <p class="w-fine">Still counting – it keeps updating until 31 December</p>}</> });
     if (!plays) {
       slides.push({ cls: 'w1', body: <><div class="w-title">Not much to show yet</div><p class="w-sub">Play some songs and come back – your Wrapped is built from what you listen to this year.</p></> });
     } else {
@@ -110,6 +139,7 @@ export function Wrapped() {
           {songs.length > 0 && <div><span class="w-label">Top songs</span>{songs.slice(0, 3).map((s, k) => <p key={s.t.id}>{k + 1}. {s.t.title}</p>)}</div>}
           {arts.length > 0 && <div><span class="w-label">Top artists</span>{arts.slice(0, 3).map((a, k) => <p key={a.name}>{k + 1}. {a.name}</p>)}</div>}
         </div>
+        {(d.daysLeft ?? 0) > 0 && <p class="w-fine">{d.daysLeft} more day{d.daysLeft === 1 ? '' : 's'} of listening still count – check back before the year ends.</p>}
         {songs.length > 0 && <button class="pill" onClick={(e) => { e.stopPropagation(); player.playList(songs.map((s) => s.t), 0); close(); }}><I.Play size={18} /> Play my top songs</button>}
         <button class="pill ghost" onClick={(e) => { e.stopPropagation(); close(); }}>Close</button>
       </> });
@@ -120,6 +150,24 @@ export function Wrapped() {
   const auto = !calm();
   const [held, setHeld] = useState(false);
   const downAt = useRef(0);
+  const ranked = (d?.topSongs ?? []).map((x) => T(x.id)).filter((x): x is Track => !!x);
+  const cls = slides[i]?.cls;
+  // the music is always about what is on screen: your #1 song, then the top songs one after another, the top artist's and the top album's favourite song
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (cls !== 'w3' || held) return;
+    const id = setInterval(() => setTick((n) => n + 1), 2600);
+    return () => clearInterval(id);
+  }, [cls, held]);
+  const lastPick = useRef<Track | undefined>(undefined);
+  const pick = !d?.available ? undefined
+    : cls === 'w3' ? ranked[tick % Math.min(3, ranked.length || 1)]
+    : cls === 'w4' ? T(d.topArtists?.[0]?.trackId) ?? ranked[0]
+    : cls === 'w5' ? T(d.topAlbums?.[0]?.trackId) ?? ranked[0]
+    : cls === 'w0' || cls === 'w1' || cls === 'w2' || cls === 'w8' ? ranked[0]
+    : lastPick.current; // genre / habits: not about one song, so the music just carries on
+  if (pick) lastPick.current = pick;
+  useSoundtrack(pick, muted, held);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
@@ -136,6 +184,7 @@ export function Wrapped() {
       <div class="w-progress">{slides.map((_, k) => k === i && auto && i < last
         ? <i key={'n' + i} class="now fill" style={{ '--dur': `${SECS[slides[i].cls] ?? 6}s` }} onAnimationEnd={() => go(i + 1)} />
         : <i key={k} class={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
+      <button class="w-mute icon" aria-label={muted ? 'Turn music on' : 'Turn music off'} onClick={() => { const m = !muted; setMuted(m); localStorage.setItem('juice.wrappedMute', m ? '1' : '0'); }}>{muted ? <I.Mute size={24} /> : <I.Volume size={24} />}</button>
       <button class="w-close icon" aria-label="Close" onClick={close}><I.X size={26} /></button>
       <div class="w-tap"
         onPointerDown={() => { downAt.current = Date.now(); setHeld(true); }}
