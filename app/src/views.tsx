@@ -89,19 +89,19 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
     </div>
   );
 }
-const albumsMode = signal<'music' | 'hoer'>('music');
-export const Albums = () => (
+export const Albums = () => (<><LibTabs /><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
+export const Audiobooks = () => (
   <>
     <LibTabs />
-    <PageHead title={albumsMode.value === 'hoer' ? 'Hörspiele' : 'Albums'} />
-    {hoerGroups.value.length > 0 && (
-      <div class="chips sorts" role="tablist" aria-label="Albums or Hörspiele">
-        {([['music', 'Music'], ['hoer', 'Hörspiele']] as const).map(([k, label]) => <button class={'chip' + (albumsMode.value === k ? ' on' : '')} onClick={() => (albumsMode.value = k)}>{label}</button>)}
-      </div>
-    )}
-    <Grid kind="album" groups={albumsMode.value === 'hoer' && hoerGroups.value.length ? hoerGroups.value : albumGroups.value} />
+    <PageHead title="Hörspiele" />
+    {!hoerGroups.value.length && !loading.value
+      ? <p class="muted empty">No Hörspiele yet. Open an album, tap the pencil and tick “Hörspiel”.</p>
+      : <Grid kind="album" groups={hoerGroups.value} />}
   </>
 );
+/** Where "back" leads from an album / artist / playlist page. */
+export const collectionBack = (v: { kind: string; key: string }) =>
+  v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? (tracks.value.some((t) => t.album === v.key && t.audiobook) ? 'audiobooks' : 'albums') : 'artists';
 export function Artists() {
   const list = artistList.value;
   return (
@@ -188,7 +188,7 @@ export function Collection() {
     if (art) title = art.name;
     list = (k === 'artist' ? art?.tracks ?? [] : tracks.value.filter((t) => t.album === v.key)).sort(v.kind === 'album' ? byTrackNo : (a, b) => a.album.localeCompare(b.album) || byTrackNo(a, b));
   }
-  const back = v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists';
+  const back = collectionBack(v);
   const total = list.reduce((n, t) => n + (t.duration || 0), 0);
   const first = list[0];
   const meta = v.kind === 'album'
@@ -198,7 +198,7 @@ export function Collection() {
   const covers = [...new Set(list.map((t) => t.cover).filter(Boolean))] as string[];
   return (
     <>
-      <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back[0].toUpperCase() + back.slice(1)}</button>
+      <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back === 'audiobooks' ? 'Hörspiele' : back[0].toUpperCase() + back.slice(1)}</button>
       <section class="hero">
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
           {v.kind === 'playlist' && pl

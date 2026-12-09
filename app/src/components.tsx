@@ -161,7 +161,7 @@ export const LibTabs = () => {
   const cur = view.value.name;
   return (
     <div class="libseg" role="tablist" aria-label="Library">
-      {([['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists']] as const).map(([n, label]) => (
+      {([['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['audiobooks', 'Hörspiele']] as const).map(([n, label]) => (
         <button role="tab" aria-selected={cur === n} class={cur === n ? 'on' : ''} onClick={() => { if (cur !== n) { buzz(6); view.value = { name: n } as never; } }}>{label}</button>
       ))}
     </div>

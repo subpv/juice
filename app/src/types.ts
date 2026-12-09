@@ -37,6 +37,7 @@ export type View =
   | { name: 'albums' }
   | { name: 'artists' }
   | { name: 'playlists' }
+  | { name: 'audiobooks' }
   | { name: 'search' }
   | { name: 'upload'; artist?: string }
   | { name: 'settings' }

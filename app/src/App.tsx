@@ -8,7 +8,7 @@ import { online } from './offline';
 import { TransitionSheet } from './fxui';
 import { AutoLyricsTool, Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
-import { plMenu, Albums, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
+import { plMenu, Albums, Audiobooks, collectionBack, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, toast, view } from './store';
 import { buzz } from './gestures';
 import { Dialog, cancelDialog } from './dialog';
@@ -16,15 +16,15 @@ import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } fro
 
 const NAV = [
   ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
-  ['playlists', 'Playlists', I.List], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
+  ['playlists', 'Playlists', I.List], ['audiobooks', 'Hörspiele', I.Wave], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
-const LIB = ['songs', 'albums', 'artists', 'playlists'];
+const LIB = ['songs', 'albums', 'artists', 'playlists', 'audiobooks'];
 const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
 let lastLib = 'songs';
 
-const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'search', 'upload', 'settings', 'dupes', 'autolyrics'];
-const tabOf = (v: { name: string; kind?: string }) => ORDER.indexOf(v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name);
+const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'audiobooks', 'search', 'upload', 'settings', 'dupes', 'autolyrics'];
+const tabOf = (v: { name: string; kind?: string; key?: string }) => ORDER.indexOf(v.name === 'collection' ? collectionBack({ kind: v.kind!, key: v.key! }) : v.name);
 const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name === 'collection' ? v.kind + ':' + v.key : v.name);
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
 view.subscribe((v) => {
@@ -78,7 +78,7 @@ export function App() {
         else if (queueOpen.value) queueOpen.value = false;
         else if (feedbackOpen.value) feedbackOpen.value = false;
         else if (nowOpen.value) closeNow();
-        else if (v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
+        else if (v.name === 'collection') view.value = { name: collectionBack(v) } as never;
         else if (v.name === 'dupes' || v.name === 'autolyrics') view.value = { name: 'settings' };
         else if (v.name !== 'home') view.value = { name: 'home' };
         else Cap.minimizeApp();
@@ -165,14 +165,14 @@ export function App() {
       const dx = e.clientX - s.x, dy = Math.abs(e.clientY - s.y);
       s = null;
       const v = view.value;
-      if (dx > 90 && dy < 70 && v.name === 'collection') view.value = { name: v.kind === 'playlist' ? 'playlists' : v.kind === 'album' ? 'albums' : 'artists' } as never;
+      if (dx > 90 && dy < 70 && v.name === 'collection') view.value = { name: collectionBack(v) } as never;
     };
     addEventListener('pointerdown', down); addEventListener('pointerup', up);
     return () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); };
   }, []);
   if (!session.value) return <Login />;
   const v = view.value;
-  const active = v.name === 'collection' ? (v.kind === 'playlist' ? 'playlists' : v.kind + 's') : v.name === 'dupes' || v.name === 'autolyrics' ? 'settings' : v.name;
+  const active = v.name === 'collection' ? collectionBack(v) : v.name === 'dupes' || v.name === 'autolyrics' ? 'settings' : v.name;
   if (LIB.includes(active)) lastLib = active;
   const dir = navDir;
   return (
@@ -202,6 +202,7 @@ export function App() {
         {v.name === 'albums' && <Albums />}
         {v.name === 'artists' && <Artists />}
         {v.name === 'playlists' && <Playlists />}
+        {v.name === 'audiobooks' && <Audiobooks />}
         {v.name === 'search' && <SearchView />}
         {v.name === 'upload' && <Upload />}
         {v.name === 'settings' && <Settings />}
