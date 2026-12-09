@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS positions(user TEXT, trackId TEXT, pos REAL, at INTEG
 try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
 try { db.exec('ALTER TABLE playlists ADD COLUMN transition TEXT'); } catch { /* column exists */ }
 try { db.exec('ALTER TABLE tracks ADD COLUMN audiobook INTEGER DEFAULT 0'); } catch { /* column exists */ }
-try { db.exec('ALTER TABLE tracks ADD COLUMN live INTEGER'); } catch { /* column exists */ } // NULL = not decided yet, 0 = studio, 1 = live
+try { db.exec('ALTER TABLE tracks ADD COLUMN live INTEGER'); } catch { /* column exists */ } // NULL = not decided yet, 0 = studio, 1 = live, 2 = live (official recording), 3 = live (crowd recording)
 try { db.exec('ALTER TABLE tracks ADD COLUMN asrTried INTEGER'); } catch { /* column exists */ }
 for (const c of ['lufs REAL', 'lufsTried INTEGER']) try { db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`); } catch { /* column exists */ }
 for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
@@ -459,6 +459,7 @@ const clientIp = (req: Req) => String(req.headers['cf-connecting-ip'] ?? req.hea
 const trackJson = (r: Row) => ({
   mime: MIME[path.extname(String(r.path ?? '')).toLowerCase()],
   live: r.live ? true : undefined,
+  liveKind: r.live === 2 ? 'official' : r.live === 3 ? 'crowd' : undefined,
   id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
   album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
   discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library', added: r.mtime ?? 0,
@@ -577,7 +578,7 @@ async function finalize(res: Res, user: string, tmp: string, ext: string, filena
       year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
     });
     run('UPDATE tracks SET sha=? WHERE id=?', digest, id);
-    if (fields.live === '1' || fields.live === '0') run('UPDATE tracks SET live=? WHERE id=?', Number(fields.live), id); // the uploader's choice beats the title guess
+    if (fields.live === '0' || fields.live === '1' || fields.live === '2' || fields.live === '3') run('UPDATE tracks SET live=? WHERE id=?', Number(fields.live), id); // the uploader's choice beats the title guess
     json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
 }
 
@@ -694,7 +695,7 @@ function editTrack(id: string, b: Record<string, any>) {
     str(b.title, cur.title) || cur.title, artist, JSON.stringify([...new Set(arts)]), JSON.stringify(producers), str(b.album, cur.album) || cur.album,
     str(b.genre, cur.genre) || null, date, 'year' in b ? num(b.year, cur.year) : date ? parseInt(date) || cur.year : cur.year,
     num(b.trackNo, cur.trackNo), num(b.discNo, cur.discNo), Date.now(), id);
-  if (typeof b.live === 'boolean') run('UPDATE tracks SET live=? WHERE id=?', b.live ? 1 : 0, id);
+  if (typeof b.live === 'boolean') run('UPDATE tracks SET live=? WHERE id=?', !b.live ? 0 : b.liveKind === 'official' ? 2 : b.liveKind === 'crowd' ? 3 : 1, id);
   if (typeof b.audiobook === 'boolean') {
     run('UPDATE tracks SET audiobook=? WHERE id=?', b.audiobook ? 1 : 0, id);
     if (b.audiobook) { asrQueue.delete(id); run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", id); } // Audiobooks get no lyrics

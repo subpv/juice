@@ -503,7 +503,10 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .redorow{margin:14px 0 22px}
 
 .livetag{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:.06em;vertical-align:middle;color:var(--accent,#ff6a00);border:1px solid currentColor}
+.livetag.official{color:#3ddc84;margin-left:4px}.livetag.crowd{color:#ff4d4d;margin-left:4px}
 
 .upnext.castbtn.on,.castmini.on{color:var(--accent)}
 .nowplaying .npactions .upnext.castbtn{flex:0 0 54px;width:54px;min-width:0;padding:13px 0;justify-content:center}
 .castnote{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--accent);margin:2px 0 8px}
+.dlg-fields select,.up select{font:inherit;font-size:1rem;color:var(--text,#fff);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;width:100%;box-sizing:border-box}
+.dlg-fields select option,.up select option{background:#222;color:#fff}

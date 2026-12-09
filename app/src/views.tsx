@@ -19,6 +19,7 @@ import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, remo
 import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
+import { LIVE_OPTIONS } from './types';
 import type { Track } from './types';
 
 const PlayAll = ({ list, source }: { list: Track[]; source?: string }) => (
@@ -415,7 +416,7 @@ export function Login() {
 
 interface Item {
   id: number; file: File; title: string; artist: string; artists: string[]; producers: string[]; album: string;
-  year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean; live?: boolean;
+  year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean; live?: boolean; liveKind?: string;
   state: 'ready' | 'uploading' | 'done' | 'error'; progress: number; msg?: string;
 }
 let seq = 0;
@@ -457,7 +458,7 @@ export function Upload() {
       artists[0] = artist;
       await uploadTrack(it.file, {
         title: it.title.trim(), artist, artists, producers: it.producers, album: it.album.trim() || 'Singles',
-        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, live: !!it.live,
+        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, live: !!it.live, liveKind: it.liveKind,
       }, (f) => patch(it.id, { progress: f }));
       patch(it.id, { state: 'done', progress: 1, artist });
     } catch (e) {
@@ -498,7 +499,7 @@ export function Upload() {
                 <input placeholder="Genre" value={it.genre ?? ''} disabled={locked} onInput={(e) => patch(it.id, { genre: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Track #" inputMode="numeric" value={it.trackNo ?? ''} disabled={locked} onInput={(e) => patch(it.id, { trackNo: parseInt((e.target as HTMLInputElement).value) || undefined })} />
               </div>
-              <label class="check"><input type="checkbox" checked={!!it.live} disabled={locked} onChange={(e) => patch(it.id, { live: (e.target as HTMLInputElement).checked })} /> Live version <span class="muted small">(normal song if off)</span></label>
+              <label>Recording <select value={!it.live ? 'studio' : it.liveKind || 'live'} disabled={locked} onChange={(e) => { const c = (e.target as HTMLSelectElement).value; patch(it.id, { live: c !== 'studio', liveKind: c === 'official' || c === 'crowd' ? c : '' }); }}>{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
                 </div>
               </div>
               <div class="small status">

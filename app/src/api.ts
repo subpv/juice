@@ -1,3 +1,4 @@
+import { liveCode } from './types';
 import type { Lyrics, Playlist, Track, UploadMeta } from './types';
 
 export interface Backend {
@@ -167,7 +168,7 @@ export class HttpBackend implements Backend {
     const f: Record<string, string> = { title: meta.title, artist: meta.artist, album: meta.album };
     if (meta.artists?.length) f.artists = JSON.stringify(meta.artists);
     if (meta.producers?.length) f.producers = JSON.stringify(meta.producers);
-    if (meta.live != null) f.live = meta.live ? '1' : '0';
+    if (meta.live != null) f.live = liveCode(meta.live, meta.liveKind);
     for (const k of ['year', 'date', 'genre', 'trackNo', 'discNo'] as const) if (meta[k] != null) f[k] = String(meta[k]);
     return f;
   }
@@ -227,7 +228,7 @@ export class HttpBackend implements Backend {
       fd.append('album', meta.album);
       if (meta.artists?.length) fd.append('artists', JSON.stringify(meta.artists));
       if (meta.producers?.length) fd.append('producers', JSON.stringify(meta.producers));
-      if (meta.live != null) fd.append('live', meta.live ? '1' : '0');
+      if (meta.live != null) fd.append('live', liveCode(meta.live, meta.liveKind));
       for (const k of ['year', 'date', 'genre', 'trackNo', 'discNo'] as const) if (meta[k] != null) fd.append(k, String(meta[k]));
       fd.append('file', file, file.name);
       const x = new XMLHttpRequest();

@@ -142,7 +142,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
           <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
           <Cover src={t.cover} size={44} />
           <div class="meta">
-            <div class="title">{t.title}{t.live && <span class="livetag">LIVE</span>}</div>
+            <div class="title">{t.title}<LiveTag t={t} /></div>
             <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.audiobook && positions.value[t.id] ? <span class="resume">Continue at {fmt(positions.value[t.id].pos)} · </span> : null}{credits(t)}</div>
           </div>
           <div class="muted album">{t.album}</div>
@@ -340,7 +340,7 @@ export function PlayerBar() {
         {...miniSwipe}>
         <div class="np">
           <Cover src={t.cover} size={52} />
-          <div class="meta"><div class="title">{t.title}{t.live && <span class="livetag">LIVE</span>}</div><div class="muted small">{credits(t)}</div></div>
+          <div class="meta"><div class="title">{t.title}<LiveTag t={t} /></div><div class="muted small">{credits(t)}</div></div>
           <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart on={liked.value.has(t.id)} /></button>
           {castState.value.connected && <button class="icon castmini on" aria-label={`Casting to ${castState.value.name}`} onClick={() => showCastPicker()}><I.Cast size={20} /></button>}
         </div>
@@ -391,4 +391,13 @@ export function PlayerBar() {
       )}
     </>
   );
+}
+
+export function LiveTag({ t }: { t: Track }) {
+  if (!t.live) return null;
+  return <>
+    <span class="livetag">LIVE</span>
+    {t.liveKind === 'official' && <span class="livetag official">OFFICIAL</span>}
+    {t.liveKind === 'crowd' && <span class="livetag crowd">CROWD</span>}
+  </>;
 }

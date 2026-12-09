@@ -21158,6 +21158,7 @@ var clientIp = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x
 var trackJson = (r) => ({
   mime: MIME[path.extname(String(r.path ?? "")).toLowerCase()],
   live: r.live ? true : void 0,
+  liveKind: r.live === 2 ? "official" : r.live === 3 ? "crowd" : void 0,
   id: r.id,
   title: r.title,
   artist: r.artist,
@@ -21320,7 +21321,7 @@ async function finalize(res, user, tmp, ext, filename, fields, digest) {
     discNo: x.discNo
   });
   run("UPDATE tracks SET sha=? WHERE id=?", digest, id);
-  if (fields.live === "1" || fields.live === "0") run("UPDATE tracks SET live=? WHERE id=?", Number(fields.live), id);
+  if (fields.live === "0" || fields.live === "1" || fields.live === "2" || fields.live === "3") run("UPDATE tracks SET live=? WHERE id=?", Number(fields.live), id);
   json(res, 201, trackJson(get("SELECT * FROM tracks WHERE id=?", id)));
 }
 function upload(req, res, user) {
@@ -21497,7 +21498,7 @@ function editTrack(id, b) {
     Date.now(),
     id
   );
-  if (typeof b.live === "boolean") run("UPDATE tracks SET live=? WHERE id=?", b.live ? 1 : 0, id);
+  if (typeof b.live === "boolean") run("UPDATE tracks SET live=? WHERE id=?", !b.live ? 0 : b.liveKind === "official" ? 2 : b.liveKind === "crowd" ? 3 : 1, id);
   if (typeof b.audiobook === "boolean") {
     run("UPDATE tracks SET audiobook=? WHERE id=?", b.audiobook ? 1 : 0, id);
     if (b.audiobook) {

@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cover } from './components';
 import { account, artistImages, artistImg, player, replaceTracks, showToast, view } from './store';
+import { LIVE_OPTIONS, liveChoice } from './types';
 import type { Lyrics, Track } from './types';
 
 export const editing = signal<{ kind: 'track' | 'album' | 'artist'; tracks: Track[]; key?: string; name?: string } | null>(null);
@@ -30,8 +31,8 @@ export function EditSheet() {
     setCover(null);
     if (e.kind === 'artist') return;
     setV(e.kind === 'track'
-      ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', '), hoer: t.audiobook ? '1' : '', live: t.live ? '1' : '' }
-      : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', hoer: e.tracks.every((x) => x.audiobook) ? '1' : '', live: e.tracks.every((x) => x.live) ? '1' : '' });
+      ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', '), hoer: t.audiobook ? '1' : '', live: liveChoice(t) }
+      : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', hoer: e.tracks.every((x) => x.audiobook) ? '1' : '', live: e.tracks.every((x) => liveChoice(x) === liveChoice(t)) ? liveChoice(t) : 'mixed' });
   }, [e]);
   if (!e) return null;
   const close = () => (editing.value = null);
@@ -50,8 +51,8 @@ export function EditSheet() {
       const ids = e.tracks.map((t) => t.id);
       if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album', e.kind === 'album' ? ids : undefined);
       const fields: Record<string, unknown> = e.kind === 'track'
-        ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? ''), audiobook: !!v.hoer, live: !!v.live }
-        : { album: v.album, artist: v.artist, date: v.date, genre: v.genre, audiobook: !!v.hoer, live: !!v.live };
+        ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? ''), audiobook: !!v.hoer, ...liveFields(v.live) }
+        : { album: v.album, artist: v.artist, date: v.date, genre: v.genre, audiobook: !!v.hoer, ...liveFields(v.live) };
       replaceTracks(await b.editTracks(ids, fields));
       const cv = view.value;
       if (e.kind === 'album' && cv.name === 'collection' && cv.kind === 'album' && v.album.trim() && cv.key === e.tracks[0].album) view.value = { ...cv, key: v.album.trim() };
@@ -84,18 +85,18 @@ export function EditSheet() {
           {e.kind === 'artist' ? <p class="muted small">{e.key?.startsWith('pl:') ? 'Pick any photo – it becomes the playlist’s picture.' : 'Pick any photo – it is shown on the artist’s page and in the Artists list.'}</p> : e.kind === 'track' ? <>
             {field('title', 'Title')}
             {field('artist', 'Artist')}
-            {field('feat', 'Featured artists', { placeholder: 'comma separated' })}
+            {field('feat', 'More artists (feat. or second main artist)', { placeholder: 'comma separated' })}
             {field('album', 'Album')}
             <div class="two">{field('trackNo', 'Track #', { inputMode: 'numeric' })}{field('discNo', 'Disc #', { inputMode: 'numeric' })}</div>
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
             {field('producers', 'Producers', { placeholder: 'comma separated' })}
-            <label class="check"><input type="checkbox" checked={!!v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Live version <span class="muted small">(normal song if off)</span></label>
+            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </> : <>
             {field('album', 'Album')}
             {field('artist', 'Artist')}
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
-            <label class="check"><input type="checkbox" checked={!!v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Live version <span class="muted small">(normal song if off)</span></label>
+            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </>}
         </div>
@@ -231,3 +232,6 @@ export function LyricsPane({ t }: { t: Track }) {
     </div>
   );
 }
+
+/** Fields for the server: nothing when the album has mixed recording types and the user left it alone. */
+const liveFields = (c?: string) => c === 'mixed' || !c ? {} : { live: c !== 'studio', liveKind: c === 'official' || c === 'crowd' ? c : '' };
