@@ -20773,6 +20773,7 @@ async function indexFile(abs, uploadedBy = null, ov = {}) {
     uploadedBy
   );
   run("UPDATE tracks SET live=? WHERE id=? AND live IS NULL", LIVE_TITLE.test(x.title) ? 1 : 0, id);
+  await inheritAlbumCover(id);
   artistMap = null;
   analyseLater(id);
   if (AUTO_LYRICS) recogniseLater(id);
@@ -21514,6 +21515,16 @@ async function setCover(id, data) {
   await fsp.writeFile(path.join(DATA, "covers", id + (png ? ".png" : ".jpg")), data);
   run("UPDATE tracks SET hasCover=1,edited=? WHERE id=?", Date.now(), id);
 }
+async function inheritAlbumCover(id) {
+  const me = get("SELECT album,artist,hasCover FROM tracks WHERE id=?", id);
+  if (!me || me.hasCover) return;
+  for (const sib of all("SELECT id FROM tracks WHERE album=? AND artist=? AND id<>? AND hasCover=1 AND edited>1", me.album, me.artist, id)) {
+    const f = [".jpg", ".png"].map((e) => path.join(DATA, "covers", sib.id + e)).find((x) => fs2.existsSync(x));
+    if (!f) continue;
+    await setCover(id, await fsp.readFile(f));
+    return;
+  }
+}
 async function readBuffer2(req, max) {
   const chunks = [];
   let n = 0;
@@ -21812,7 +21823,8 @@ Issue: ${r.issue}
     if (mm[2] === "cover" && m === "PUT") {
       try {
         const data = await readBuffer2(req, 12 * 1024 * 1024);
-        const ids = url.searchParams.get("album") === "1" ? all("SELECT id FROM tracks WHERE album=? AND artist=?", get("SELECT album FROM tracks WHERE id=?", id).album, get("SELECT artist FROM tracks WHERE id=?", id).artist).map((r) => r.id) : [id];
+        const given = (url.searchParams.get("ids") ?? "").split(",").filter((x) => /^[0-9a-f]+$/.test(x));
+        const ids = url.searchParams.get("album") === "1" && given.length ? [.../* @__PURE__ */ new Set([id, ...given])].filter((x) => get("SELECT id FROM tracks WHERE id=?", x)) : url.searchParams.get("album") === "1" ? all("SELECT id FROM tracks WHERE album=? AND artist=?", get("SELECT album FROM tracks WHERE id=?", id).album, get("SELECT artist FROM tracks WHERE id=?", id).artist).map((r) => r.id) : [id];
         for (const t of ids) await setCover(t, data);
         return json(res, 200, { ok: true, ids });
       } catch (e) {

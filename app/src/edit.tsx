@@ -48,7 +48,7 @@ export function EditSheet() {
         showToast('Saved'); close(); return;
       }
       const ids = e.tracks.map((t) => t.id);
-      if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album');
+      if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album', e.kind === 'album' ? ids : undefined);
       const fields: Record<string, unknown> = e.kind === 'track'
         ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? ''), audiobook: !!v.hoer, live: !!v.live }
         : { album: v.album, artist: v.artist, date: v.date, genre: v.genre, audiobook: !!v.hoer, live: !!v.live };

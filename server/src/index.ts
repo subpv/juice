@@ -154,6 +154,7 @@ async function indexFile(abs: string, uploadedBy: string | null = null, ov: Over
   );
   // a song that says "(Live …)" in its title starts out as a live version; later edits by the owner win
   run('UPDATE tracks SET live=? WHERE id=? AND live IS NULL', LIVE_TITLE.test(x.title) ? 1 : 0, id);
+  await inheritAlbumCover(id);
   artistMap = null;
   analyseLater(id);
   if (AUTO_LYRICS) recogniseLater(id);
@@ -709,6 +710,17 @@ async function setCover(id: string, data: Buffer) {
   await fsp.writeFile(path.join(DATA, 'covers', id + (png ? '.png' : '.jpg')), data);
   run('UPDATE tracks SET hasCover=1,edited=? WHERE id=?', Date.now(), id);
 }
+/** A song that arrives without a cover of its own gets the cover the owner picked for the rest of its album. */
+async function inheritAlbumCover(id: string) {
+  const me = get('SELECT album,artist,hasCover FROM tracks WHERE id=?', id);
+  if (!me || me.hasCover) return;
+  for (const sib of all('SELECT id FROM tracks WHERE album=? AND artist=? AND id<>? AND hasCover=1 AND edited>1', me.album, me.artist, id)) {
+    const f = ['.jpg', '.png'].map((e) => path.join(DATA, 'covers', sib.id + e)).find((x) => fs.existsSync(x));
+    if (!f) continue;
+    await setCover(id, await fsp.readFile(f));
+    return;
+  }
+}
 async function readBuffer(req: Req, max: number) {
   const chunks: Buffer[] = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > max) throw new Error('too large'); chunks.push(c); }
@@ -991,7 +1003,10 @@ async function api(req: Req, res: Res, url: URL) {
     if (mm[2] === 'cover' && m === 'PUT') {
       try {
         const data = await readBuffer(req, 12 * 1024 * 1024);
-        const ids = url.searchParams.get('album') === '1'
+        const given = (url.searchParams.get('ids') ?? '').split(',').filter((x) => /^[0-9a-f]+$/.test(x));
+        const ids = url.searchParams.get('album') === '1' && given.length
+          ? [...new Set([id, ...given])].filter((x) => get('SELECT id FROM tracks WHERE id=?', x)) // the songs the app shows for this album
+          : url.searchParams.get('album') === '1'
           ? all('SELECT id FROM tracks WHERE album=? AND artist=?', get('SELECT album FROM tracks WHERE id=?', id)!.album, get('SELECT artist FROM tracks WHERE id=?', id)!.artist).map((r) => r.id as string)
           : [id];
         for (const t of ids) await setCover(t, data);

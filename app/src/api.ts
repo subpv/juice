@@ -106,8 +106,10 @@ export class HttpBackend implements Backend {
     const rows: ApiTrack[] = await this.acct('/api/tracks', 'PATCH', { ids, ...fields });
     return rows.map((t) => this.map(t));
   }
-  async setCover(id: string, file: Blob, wholeAlbum: boolean) {
-    const res = await fetch(`${this.s.serverUrl}/api/tracks/${id}/cover${wholeAlbum ? '?album=1' : ''}`, { method: 'PUT', headers: { Authorization: `Bearer ${this.s.token}` }, body: file });
+  /** `albumIds`: every song of the album as shown in the app (the server would otherwise guess by album + artist name). */
+  async setCover(id: string, file: Blob, wholeAlbum: boolean, albumIds?: string[]) {
+    const q = wholeAlbum ? `?album=1${albumIds?.length ? `&ids=${albumIds.join(',')}` : ''}` : '';
+    const res = await fetch(`${this.s.serverUrl}/api/tracks/${id}/cover${q}`, { method: 'PUT', headers: { Authorization: `Bearer ${this.s.token}` }, body: file });
     if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`);
   }
