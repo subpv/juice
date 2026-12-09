@@ -184,7 +184,7 @@ export class HttpBackend implements Backend {
       if (r.status === 409 && d.error === 'duplicate') return `Already in your library${d.title ? `: ${d.title}${d.artist ? ' – ' + d.artist : ''}` : ''}`;
       if (r.status === 415) return 'Not a supported audio file';
       if (r.status === 413) return 'File too large for the server';
-      return `Upload failed (${r.status})`;
+      return `Upload failed (${r.status}${d.error ? `: ${d.error}` : ''})`;
     };
     const init = await call(`${base}/init`, { method: 'POST', body: JSON.stringify({ filename: file.name, size: file.size }) });
     if (!init.ok) throw new Error(await failMsg(init));
@@ -238,12 +238,12 @@ export class HttpBackend implements Backend {
       x.onload = () => {
         if (x.status === 401) { this.onUnauthorized(); return reject(new AuthError('Session expired')); }
         if (x.status === 413) return reject(new Error('File too large for the server/Cloudflare'));
-        if (x.status === 409) {
+        if (x.status === 409 && /duplicate/.test(x.responseText)) {
           let d: any = {}; try { d = JSON.parse(x.responseText); } catch {}
           return reject(new Error(`Already in your library${d.title ? `: ${d.title}${d.artist ? ' – ' + d.artist : ''}` : ''}`));
         }
         if (x.status === 415) return reject(new Error('Not a supported audio file'));
-        if (x.status >= 300) return reject(new Error(`Upload failed (${x.status})`));
+        if (x.status >= 300) { let d: any = {}; try { d = JSON.parse(x.responseText); } catch {} return reject(new Error(`Upload failed (${x.status}${d.error ? `: ${d.error}` : ''})`)); }
         try { resolve(this.map(JSON.parse(x.responseText))); } catch { reject(new Error('Bad server response')); }
       };
       x.send(fd);
