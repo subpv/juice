@@ -228,10 +228,12 @@ async function pumpAnalysis() {
 // Without the whisper binary (or with JUICE_TRANSCRIBE=0) nothing happens and nothing else breaks.
 const WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? 'whisper-cli';
 const WHISPER_DIR = path.join(DATA, 'whisper');
+const WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 60e3; // big models are slow on a NAS: minutes per song are normal
 const WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 let asrOff = process.env.JUICE_TRANSCRIBE === '0';
 let asrBusy: string | null = null, asrRunning = false, asrRetry: NodeJS.Timeout | null = null;
 const asrQueue = new Set<string>();
+const asrRedo = new Set<string>(); // songs whose automatic text is replaced (only by a newer automatic text) once the new one is ready
 const asrEligible = "asrTried IS NULL AND COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900 AND id NOT IN (SELECT trackId FROM lyrics)";
 function recogniseLater(id: string) { if (!asrOff) { asrQueue.add(id); void pumpRecognition(); } }
 function queueUnrecognised() { for (const r of all(`SELECT id FROM tracks WHERE ${asrEligible}`)) recogniseLater(r.id); }
@@ -292,9 +294,11 @@ function cleanRecognised(lrc: string): string | null {
 }
 
 async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
-  const r = get('SELECT path,title FROM tracks WHERE id=? AND ' + asrEligible, id);
+  const redo = asrRedo.delete(id);
+  const r = get('SELECT path,title FROM tracks WHERE id=? AND ' + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
   if (!r) return 'skip';
-  if (await findLyrics(id)) { run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; } // lyrics in tags / .lrc file / database
+  const have = await findLyrics(id); // lyrics in tags / .lrc file / database
+  if (have && !(redo && have.source === 'auto')) { run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
   let model: string;
   try { model = await whisperModel(); } catch (e) { console.warn('lyrics:', (e as Error).message); return 'later'; }
   await fsp.mkdir(WHISPER_DIR, { recursive: true });
@@ -302,7 +306,7 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
   try {
     const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
     if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return 'later'; } run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
-    const w = await run1(WHISPER_BIN, ['-m', model, '-f', stem + '.wav', '-l', 'auto', '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'], 20 * 60e3);
+    const w = await run1(WHISPER_BIN, ['-m', model, '-f', stem + '.wav', '-l', 'auto', '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'], WHISPER_TIMEOUT);
     if (w.err?.code === 'ENOENT') { asrOff = true; console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`); return 'later'; }
     if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return 'later'; }
     run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)
@@ -310,7 +314,8 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
     const text = cleanRecognised(await fsp.readFile(stem + '.lrc', 'utf8').catch(() => ''));
     if (!text) return 'skip'; // instrumental / nothing understandable
     // never replaces anything: a row (the user's text or any other) that appeared meanwhile wins
-    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO NOTHING", id, text, id);
+    // only an older automatic text may be replaced (redo); anything else that appeared meanwhile wins
+    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
     return 'done';
   } finally { for (const e of ['.wav', '.lrc']) await fsp.rm(stem + e, { force: true }); }
 }
@@ -774,6 +779,12 @@ async function api(req: Req, res: Res, url: URL) {
     return json(res, 200, { ok: true });
   }
   if (p === '/api/lyrics/sources' && m === 'GET') return json(res, 200, Object.fromEntries(all('SELECT trackId,source FROM lyrics').map((r) => [r.trackId, r.source])));
+  if (p === '/api/lyrics/auto/redo' && m === 'POST') {
+    if (asrOff) return json(res, 503, { error: 'automatic lyrics are not available on this server' });
+    const ids = all("SELECT l.trackId id FROM lyrics l JOIN tracks t ON t.id=l.trackId WHERE l.source='auto' AND COALESCE(t.audiobook,0)=0 AND t.duration BETWEEN 20 AND 900").map((r) => r.id as string);
+    for (const id of ids) { asrRedo.add(id); recogniseLater(id); }
+    return json(res, 202, { queued: ids.length });
+  }
   if (p === '/api/lyrics/auto' && m === 'GET') {
     return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get('SELECT title FROM tracks WHERE id=?', asrBusy)?.title ?? null : null });
   }
@@ -875,8 +886,8 @@ async function api(req: Req, res: Res, url: URL) {
     if (asrOff) return json(res, 503, { error: 'automatic lyrics are not available on this server' });
     const cur = await findLyrics(mm[1]);
     if (cur && cur.source !== 'auto') return json(res, 409, { error: 'this song already has lyrics' }); // own text is never replaced
-    run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", mm[1]);
     run('UPDATE tracks SET asrTried=NULL WHERE id=?', mm[1]);
+    asrRedo.add(mm[1]);
     recogniseLater(mm[1]);
     return json(res, 202, { queued: true });
   }

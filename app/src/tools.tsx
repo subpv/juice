@@ -74,6 +74,10 @@ export function AutoLyricsTool() {
       <button class="link back" onClick={() => (view.value = { name: 'settings' })}>‹ Settings</button>
       <header class="pagehead"><h1>Lyrics recognition</h1></header>
       <p class="muted small">Pick a song to let the server listen to it again. Songs with your own or downloaded lyrics are never replaced.{st?.enabled === false ? ' Automatic lyrics are off on this server.' : st ? ` ${st.waiting ? `${st.waiting} waiting${st.working ? ` · now: ${st.working}` : ''}` : 'Nothing waiting.'}` : ''}</p>
+      <div class="row"><button class="pill ghost" disabled={st?.enabled === false} onClick={async () => {
+        if (!(await askConfirm({ title: 'Redo all automatic lyrics?', message: 'The server listens to every song with automatic lyrics again (this can take hours). The old text stays until the new one is ready. Your own lyrics are never changed.', ok: 'Start' }))) return;
+        try { const r = await account().redoAutoLyrics(); showToast(`${r.queued} songs queued`); } catch (e) { showToast((e as Error).message); }
+      }}>Redo all automatic lyrics</button></div>
       <input class="searchbox" type="search" placeholder="Find a song" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
       <div class="tracks">
         {list.map((t) => (

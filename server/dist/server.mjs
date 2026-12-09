@@ -20579,12 +20579,14 @@ async function pumpAnalysis() {
 }
 var WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? "whisper-cli";
 var WHISPER_DIR = path.join(DATA, "whisper");
+var WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 6e4;
 var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 var asrOff = process.env.JUICE_TRANSCRIBE === "0";
 var asrBusy = null;
 var asrRunning = false;
 var asrRetry = null;
 var asrQueue = /* @__PURE__ */ new Set();
+var asrRedo = /* @__PURE__ */ new Set();
 var asrEligible = "asrTried IS NULL AND COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900 AND id NOT IN (SELECT trackId FROM lyrics)";
 function recogniseLater(id) {
   if (!asrOff) {
@@ -20655,9 +20657,11 @@ function cleanRecognised(lrc) {
   return merged.length >= 4 ? lrcText(merged) : null;
 }
 async function recognise(id) {
-  const r = get("SELECT path,title FROM tracks WHERE id=? AND " + asrEligible, id);
+  const redo = asrRedo.delete(id);
+  const r = get("SELECT path,title FROM tracks WHERE id=? AND " + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
   if (!r) return "skip";
-  if (await findLyrics(id)) {
+  const have = await findLyrics(id);
+  if (have && !(redo && have.source === "auto")) {
     run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
     return "skip";
   }
@@ -20681,7 +20685,7 @@ async function recognise(id) {
       run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
       return "skip";
     }
-    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", "auto", "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], 20 * 6e4);
+    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", "auto", "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], WHISPER_TIMEOUT);
     if (w.err?.code === "ENOENT") {
       asrOff = true;
       console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`);
@@ -20699,7 +20703,7 @@ async function recognise(id) {
     }
     const text = cleanRecognised(await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""));
     if (!text) return "skip";
-    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO NOTHING", id, text, id);
+    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
     return "done";
   } finally {
     for (const e of [".wav", ".lrc"]) await fsp.rm(stem2 + e, { force: true });
@@ -21286,6 +21290,15 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true });
   }
   if (p === "/api/lyrics/sources" && m === "GET") return json(res, 200, Object.fromEntries(all("SELECT trackId,source FROM lyrics").map((r) => [r.trackId, r.source])));
+  if (p === "/api/lyrics/auto/redo" && m === "POST") {
+    if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
+    const ids = all("SELECT l.trackId id FROM lyrics l JOIN tracks t ON t.id=l.trackId WHERE l.source='auto' AND COALESCE(t.audiobook,0)=0 AND t.duration BETWEEN 20 AND 900").map((r) => r.id);
+    for (const id of ids) {
+      asrRedo.add(id);
+      recogniseLater(id);
+    }
+    return json(res, 202, { queued: ids.length });
+  }
   if (p === "/api/lyrics/auto" && m === "GET") {
     return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
   }
@@ -21402,8 +21415,8 @@ Issue: ${r.issue}
     if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
     const cur = await findLyrics(mm[1]);
     if (cur && cur.source !== "auto") return json(res, 409, { error: "this song already has lyrics" });
-    run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", mm[1]);
     run("UPDATE tracks SET asrTried=NULL WHERE id=?", mm[1]);
+    asrRedo.add(mm[1]);
     recogniseLater(mm[1]);
     return json(res, 202, { queued: true });
   }
