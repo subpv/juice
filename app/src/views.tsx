@@ -415,7 +415,7 @@ export function Login() {
 
 interface Item {
   id: number; file: File; title: string; artist: string; artists: string[]; producers: string[]; album: string;
-  year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean;
+  year?: number; date?: string; genre?: string; trackNo?: number; discNo?: number; cover?: string; reading?: boolean; live?: boolean;
   state: 'ready' | 'uploading' | 'done' | 'error'; progress: number; msg?: string;
 }
 let seq = 0;
@@ -445,6 +445,7 @@ export function Upload() {
       patch(it.id, {
         reading: false, title: t.title, artist: canonical(artist) ?? artist, artists: t.artists, producers: t.producers,
         album: t.album, year: t.year, date: t.date, genre: t.genre, trackNo: t.trackNo, discNo: t.discNo, cover: t.cover,
+        live: /[(\[-]\s*live\b|\blive (?:at|from|in|on)\b|festival/i.test(`${t.title} ${it.file.name}`),
       });
     });
   };
@@ -456,7 +457,7 @@ export function Upload() {
       artists[0] = artist;
       await uploadTrack(it.file, {
         title: it.title.trim(), artist, artists, producers: it.producers, album: it.album.trim() || 'Singles',
-        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo,
+        year: it.year, date: it.date, genre: it.genre, trackNo: it.trackNo, discNo: it.discNo, live: !!it.live,
       }, (f) => patch(it.id, { progress: f }));
       patch(it.id, { state: 'done', progress: 1, artist });
     } catch (e) {
@@ -497,6 +498,7 @@ export function Upload() {
                 <input placeholder="Genre" value={it.genre ?? ''} disabled={locked} onInput={(e) => patch(it.id, { genre: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Track #" inputMode="numeric" value={it.trackNo ?? ''} disabled={locked} onInput={(e) => patch(it.id, { trackNo: parseInt((e.target as HTMLInputElement).value) || undefined })} />
               </div>
+              <label class="check"><input type="checkbox" checked={!!it.live} disabled={locked} onChange={(e) => patch(it.id, { live: (e.target as HTMLInputElement).checked })} /> Live version <span class="muted small">(normal song if off)</span></label>
                 </div>
               </div>
               <div class="small status">

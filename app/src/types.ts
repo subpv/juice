@@ -49,6 +49,7 @@ export type View =
 export interface Lyrics { text: string; synced: boolean; source: string }
 
 export interface UploadMeta {
+  live?: boolean;
   title: string;
   artist: string;
   artists?: string[];

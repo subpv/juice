@@ -21297,6 +21297,7 @@ async function finalize(res, user, tmp, ext, filename, fields, digest) {
     discNo: x.discNo
   });
   run("UPDATE tracks SET sha=? WHERE id=?", digest, id);
+  if (fields.live === "1" || fields.live === "0") run("UPDATE tracks SET live=? WHERE id=?", Number(fields.live), id);
   json(res, 201, trackJson(get("SELECT * FROM tracks WHERE id=?", id)));
 }
 function upload(req, res, user) {

@@ -555,6 +555,7 @@ async function finalize(res: Res, user: string, tmp: string, ext: string, filena
       year: x.year, date: x.date, genre: x.genre, trackNo: x.trackNo, discNo: x.discNo,
     });
     run('UPDATE tracks SET sha=? WHERE id=?', digest, id);
+    if (fields.live === '1' || fields.live === '0') run('UPDATE tracks SET live=? WHERE id=?', Number(fields.live), id); // the uploader's choice beats the title guess
     json(res, 201, trackJson(get('SELECT * FROM tracks WHERE id=?', id)!));
 }
 
