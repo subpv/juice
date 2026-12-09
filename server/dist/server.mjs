@@ -20344,6 +20344,107 @@ function splitNotes(lrc) {
   });
   return toLrc(out);
 }
+var normWord = (w) => w.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+function recognisedWords(raw) {
+  const out = [];
+  for (const tk of parseLrc(raw)) {
+    if (/^\s*[[(].*[\])]\s*$/.test(tk.text)) continue;
+    for (const piece of tk.text.split(/[♪♫\s]+/)) {
+      const w = normWord(piece);
+      if (w) out.push({ t: tk.t, w });
+    }
+  }
+  return out;
+}
+var lev = (a, b) => {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+};
+var sim = (a, b) => {
+  if (a === b) return 1;
+  if (Math.min(a.length, b.length) < 3) return 0;
+  return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.72 ? 0.6 : 0;
+};
+function alignText(text, heard) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[[(].*[\])]$/.test(l));
+  const pw = [];
+  lines.forEach((l, li) => {
+    let pos = 0;
+    for (const piece of l.split(/\s+/)) {
+      const w = normWord(piece);
+      if (w) pw.push({ w, line: li, pos: pos++ });
+    }
+  });
+  const n = pw.length, m = heard.length;
+  if (n < 4 || m < 4) return null;
+  const W = m + 1, S = new Float32Array((n + 1) * W), B = new Uint8Array((n + 1) * W);
+  for (let i = 1; i <= n; i++) {
+    S[i * W] = S[(i - 1) * W] - 0.5;
+    B[i * W] = 2;
+  }
+  for (let i = 1; i <= n; i++) for (let j2 = 1; j2 <= m; j2++) {
+    const s = sim(pw[i - 1].w, heard[j2 - 1].w);
+    const diag = S[(i - 1) * W + j2 - 1] + (s ? 2 * s : -1), up = S[(i - 1) * W + j2] - 0.5, left = S[i * W + j2 - 1] - 0.3;
+    const best = Math.max(diag, up, left);
+    S[i * W + j2] = best;
+    B[i * W + j2] = best === diag ? 1 : best === up ? 2 : 3;
+  }
+  let j = 0, bs = -Infinity;
+  for (let c = 0; c <= m; c++) if (S[n * W + c] > bs) {
+    bs = S[n * W + c];
+    j = c;
+  }
+  const at = new Array(n).fill(-1);
+  for (let i = n; i > 0 && j >= 0; ) {
+    const b = B[i * W + j];
+    if (i > 0 && j > 0 && b === 1) {
+      if (sim(pw[i - 1].w, heard[j - 1].w)) at[i - 1] = j - 1;
+      i--;
+      j--;
+    } else if (b === 2 || j === 0) i--;
+    else j--;
+  }
+  const matched = at.filter((x) => x >= 0).length;
+  if (matched < 0.35 * n) return null;
+  const start = lines.map(() => null);
+  pw.forEach((p, k) => {
+    if (at[k] >= 0 && start[p.line] === null) start[p.line] = Math.max(0, heard[at[k]].t - p.pos * 0.35);
+  });
+  const known = start.map((t2, i) => t2 === null ? -1 : i).filter((i) => i >= 0);
+  const words = lines.map((l) => Math.max(1, l.split(/\s+/).length));
+  const t = start.map((v) => v ?? NaN);
+  for (let i = 0; i < t.length; i++) {
+    if (!Number.isNaN(t[i])) continue;
+    const prev = known.filter((k) => k < i).pop(), next = known.find((k) => k > i);
+    if (prev !== void 0 && next !== void 0) {
+      let before = 0, total = 0;
+      for (let k = prev; k < next; k++) {
+        total += words[k];
+        if (k < i) before += words[k];
+      }
+      t[i] = start[prev] + (start[next] - start[prev]) * (before / total);
+    } else if (prev !== void 0) {
+      let d = 0;
+      for (let k = prev; k < i; k++) d += words[k];
+      t[i] = start[prev] + d * 0.4;
+    } else {
+      let d = 0;
+      for (let k = i; k < next; k++) d += words[k];
+      t[i] = Math.max(0, start[next] - d * 0.4);
+    }
+  }
+  for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) t[i] = t[i - 1] + 0.01;
+  return lines.map((text2, i) => ({ t: t[i], text: text2 }));
+}
 
 // src/index.ts
 var import_busboy = __toESM(require_lib(), 1);
@@ -20828,36 +20929,28 @@ if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
   run("INSERT INTO kv(k,v) VALUES('lyrics-notes-v1','1')");
 }
 var BEAT_SNAP = process.env.JUICE_BEAT_SNAP !== "0";
-async function recognise(id) {
-  const redo = asrRedo.delete(id);
-  const r = get("SELECT path,title FROM tracks WHERE id=? AND " + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
-  if (!r) return "skip";
-  const have = await findLyrics(id);
-  if (have && !(redo && have.source === "auto")) {
-    run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
-    return "skip";
-  }
+async function listen(id, file, prompt) {
   let model;
   try {
     model = await whisperModel();
   } catch (e) {
     console.warn("lyrics:", e.message);
-    return "later";
+    return { kind: "later" };
   }
   await fsp.mkdir(WHISPER_DIR, { recursive: true });
   const stem2 = path.join(WHISPER_DIR, `tmp-${id}`);
   try {
-    const a = await run1(process.env.JUICE_FFMPEG ?? "ffmpeg", ["-y", "-nostats", "-hide_banner", "-i", path.join(MUSIC, r.path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", stem2 + ".wav"], 18e4);
+    const a = await run1(process.env.JUICE_FFMPEG ?? "ffmpeg", ["-y", "-nostats", "-hide_banner", "-i", path.join(MUSIC, file), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", stem2 + ".wav"], 18e4);
     if (a.err) {
       if (a.err.code === "ENOENT") {
         asrOff = true;
         console.log("lyrics: ffmpeg not found, automatic lyrics off");
-        return "later";
+        return { kind: "later" };
       }
-      run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
-      return "skip";
+      return { kind: "fail" };
     }
     const base = ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "1", "-sow", "-mc", "0", "-np"];
+    if (prompt) base.push("--prompt", prompt.replace(/\s+/g, " ").slice(0, 700));
     const vad = await vadModel();
     let w = await run1(WHISPER_BIN, vad ? [...base, "--vad", "--vad-model", vad] : base, WHISPER_TIMEOUT);
     if (vad && w.err && w.err.code !== "ENOENT" && !w.err.killed) {
@@ -20867,36 +20960,91 @@ async function recognise(id) {
     if (w.err?.code === "ENOENT") {
       asrOff = true;
       console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`);
-      return "later";
+      return { kind: "later" };
     }
     if (w.err?.signal === "SIGILL") {
       asrOff = true;
       console.log("lyrics: this CPU lacks AVX2, automatic lyrics off");
-      return "later";
+      return { kind: "later" };
     }
-    run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
-    if (w.err) {
-      console.warn("lyrics: recognition failed for", r.title);
-      return "skip";
-    }
+    if (w.err) return { kind: "fail" };
     let grid = null;
     if (BEAT_SNAP) try {
       grid = beatGrid(await fsp.readFile(stem2 + ".wav"));
     } catch {
     }
-    const text = finishRecognised(await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""), grid);
-    if (!text) return "skip";
-    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
-    return "done";
+    return { kind: "ok", raw: await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""), grid };
   } finally {
     for (const e of [".wav", ".lrc"]) await fsp.rm(stem2 + e, { force: true });
   }
+}
+async function recognise(id) {
+  const redo = asrRedo.delete(id);
+  const r = get("SELECT path,title FROM tracks WHERE id=? AND " + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
+  if (!r) return "skip";
+  const have = await findLyrics(id);
+  if (have && !(redo && have.source === "auto")) {
+    run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
+    return "skip";
+  }
+  const h = await listen(id, r.path);
+  if (h.kind === "later") return "later";
+  run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
+  if (h.kind === "fail") {
+    console.warn("lyrics: recognition failed for", r.title);
+    return "skip";
+  }
+  const text = finishRecognised(h.raw, h.grid);
+  if (!text) return "skip";
+  run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
+  return "done";
+}
+var alignJobs = /* @__PURE__ */ new Map();
+var alignFailed = /* @__PURE__ */ new Map();
+function alignLater(id, text) {
+  alignFailed.delete(id);
+  alignJobs.set(id, text);
+  void pumpRecognition();
+}
+async function alignOne(id, text) {
+  const r = get("SELECT path FROM tracks WHERE id=?", id);
+  if (!r) return "done";
+  const h = await listen(id, r.path, text);
+  if (h.kind === "later") return "later";
+  if (h.kind === "fail") {
+    alignFailed.set(id, "The server could not listen to this song.");
+    return "done";
+  }
+  const lines = alignText(text, recognisedWords(h.raw));
+  if (!lines) {
+    alignFailed.set(id, "These lyrics do not seem to match the song \u2013 check that it is the right text.");
+    return "done";
+  }
+  if (h.grid) snapToBeats(lines, h.grid);
+  run("UPDATE lyrics SET text=?,synced=1 WHERE trackId=? AND text=? AND source<>'auto'", toLrc(lines), id, text);
+  return "done";
 }
 async function pumpRecognition() {
   if (asrRunning || asrOff) return;
   asrRunning = true;
   try {
-    while (asrQueue.size && !asrOff) {
+    while ((alignJobs.size || asrQueue.size) && !asrOff) {
+      if (alignJobs.size) {
+        const [id2, text] = alignJobs.entries().next().value;
+        alignJobs.delete(id2);
+        asrBusy = id2;
+        const res2 = await alignOne(id2, text).catch((e) => {
+          console.warn("lyrics:", e.message);
+          alignFailed.set(id2, "Something went wrong.");
+          return "done";
+        });
+        asrBusy = null;
+        if (res2 === "later") {
+          alignFailed.set(id2, "The speech model is not available yet \u2013 try again later.");
+          alignJobs.clear();
+        }
+        continue;
+      }
       const id = asrQueue.values().next().value;
       asrQueue.delete(id);
       asrBusy = id;
@@ -21483,7 +21631,7 @@ async function api(req, res, url) {
     return json(res, 202, { queued: ids.length });
   }
   if (p === "/api/lyrics/auto" && m === "GET") {
-    return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
+    return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + alignJobs.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
   }
   if (p === "/api/home" && m === "GET") {
     const recent = all("SELECT trackId, MAX(at) at FROM plays WHERE user=? GROUP BY trackId ORDER BY at DESC LIMIT 40", user).map((r) => r.trackId);
@@ -21588,6 +21736,23 @@ Issue: ${r.issue}
     } catch {
       return json(res, 404, { error: "file missing" });
     }
+  }
+  mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/align$/);
+  if (mm && m === "GET") {
+    const id = mm[1];
+    return json(res, 200, { state: alignFailed.has(id) ? "failed" : alignJobs.has(id) || asrBusy === id ? "working" : "idle", message: alignFailed.get(id) ?? null });
+  }
+  if (mm && m === "POST") {
+    const id = mm[1];
+    const t = get("SELECT duration FROM tracks WHERE id=?", id);
+    if (!t) return json(res, 404, { error: "not found" });
+    if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
+    if (t.duration < 20 || t.duration > 1200) return json(res, 400, { error: "only songs between 20 seconds and 20 minutes can be synced" });
+    const row = get("SELECT text,synced,source FROM lyrics WHERE trackId=?", id);
+    if (!row || row.source === "auto") return json(res, 400, { error: "save the lyrics first" });
+    if (row.synced) return json(res, 409, { error: "these lyrics already have times" });
+    alignLater(id, row.text);
+    return json(res, 202, { queued: true });
   }
   mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/recognize$/);
   if (mm && m === "POST") {

@@ -71,3 +71,6 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 ## Automatic lyrics
 - `GET /api/lyrics/auto` → `{ enabled, waiting, working }` (background queue state).
 - `POST /api/tracks/:id/lyrics/recognize` → 202 queues recognition; 409 if the song has lyrics that are not `auto`, 400 for a Audiobook, 503 if the server has no engine. Lyrics from it have `source: "auto"`.
+
+| POST | `/api/tracks/:id/lyrics/align` | fit saved plain lyrics to the audio (background job) → `202`; `400` no text/too long, `409` already timed, `503` off |
+| GET | `/api/tracks/:id/lyrics/align` | `{state: idle\|working\|failed, message}` |

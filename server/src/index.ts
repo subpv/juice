@@ -7,7 +7,7 @@ import os from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
-import { beatGrid, finishRecognised, splitNotes } from './lyrics';
+import { alignText, beatGrid, finishRecognised, recognisedWords, snapToBeats, splitNotes, toLrc, type Beats } from './lyrics';
 import { DatabaseSync } from 'node:sqlite';
 import Busboy from 'busboy';
 import { parseFile, selectCover } from 'music-metadata';
@@ -286,46 +286,82 @@ if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
 }
 const BEAT_SNAP = process.env.JUICE_BEAT_SNAP !== '0'; // pull line starts onto the song's beat (rappers start on the beat)
 
-async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
-  const redo = asrRedo.delete(id);
-  const r = get('SELECT path,title FROM tracks WHERE id=? AND ' + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
-  if (!r) return 'skip';
-  const have = await findLyrics(id); // lyrics in tags / .lrc file / database
-  if (have && !(redo && have.source === 'auto')) { run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
+type Heard = { kind: 'ok'; raw: string; grid: Beats | null } | { kind: 'later' } | { kind: 'fail' };
+/** Lets whisper listen to one song: word-per-line LRC plus the song's beat grid. `prompt` (the lyrics, when known) helps it spell and hear the right words. */
+async function listen(id: string, file: string, prompt?: string): Promise<Heard> {
   let model: string;
-  try { model = await whisperModel(); } catch (e) { console.warn('lyrics:', (e as Error).message); return 'later'; }
+  try { model = await whisperModel(); } catch (e) { console.warn('lyrics:', (e as Error).message); return { kind: 'later' }; }
   await fsp.mkdir(WHISPER_DIR, { recursive: true });
   const stem = path.join(WHISPER_DIR, `tmp-${id}`);
   try {
-    const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
-    if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return 'later'; } run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
+    const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, file), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
+    if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return { kind: 'later' }; } return { kind: 'fail' }; }
     const base = ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '1', '-sow', '-mc', '0', '-np'];
+    if (prompt) base.push('--prompt', prompt.replace(/\s+/g, ' ').slice(0, 700));
     const vad = await vadModel();
     let w = await run1(WHISPER_BIN, vad ? [...base, '--vad', '--vad-model', vad] : base, WHISPER_TIMEOUT);
     if (vad && w.err && w.err.code !== 'ENOENT' && !(w.err as { killed?: boolean }).killed) { // an older whisper may not know the voice-detection flags: try again plainly
       console.warn('lyrics: recognition with voice detection failed, retrying without');
       w = await run1(WHISPER_BIN, base, WHISPER_TIMEOUT);
     }
-    if (w.err?.code === 'ENOENT') { asrOff = true; console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`); return 'later'; }
-    if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return 'later'; }
-    run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)
-    if (w.err) { console.warn('lyrics: recognition failed for', r.title); return 'skip'; }
-    let grid = null;
+    if (w.err?.code === 'ENOENT') { asrOff = true; console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`); return { kind: 'later' }; }
+    if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return { kind: 'later' }; }
+    if (w.err) return { kind: 'fail' };
+    let grid: Beats | null = null;
     if (BEAT_SNAP) try { grid = beatGrid(await fsp.readFile(stem + '.wav')); } catch { /* no beat found: timing stays as whisper gave it */ }
-    const text = finishRecognised(await fsp.readFile(stem + '.lrc', 'utf8').catch(() => ''), grid);
-    if (!text) return 'skip'; // instrumental / nothing understandable
-    // never replaces anything: a row (the user's text or any other) that appeared meanwhile wins
-    // only an older automatic text may be replaced (redo); anything else that appeared meanwhile wins
-    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
-    return 'done';
+    return { kind: 'ok', raw: await fsp.readFile(stem + '.lrc', 'utf8').catch(() => ''), grid };
   } finally { for (const e of ['.wav', '.lrc']) await fsp.rm(stem + e, { force: true }); }
+}
+
+async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
+  const redo = asrRedo.delete(id);
+  const r = get('SELECT path,title FROM tracks WHERE id=? AND ' + (redo ? "COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900" : asrEligible), id);
+  if (!r) return 'skip';
+  const have = await findLyrics(id); // lyrics in tags / .lrc file / database
+  if (have && !(redo && have.source === 'auto')) { run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
+  const h = await listen(id, r.path);
+  if (h.kind === 'later') return 'later';
+  run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)
+  if (h.kind === 'fail') { console.warn('lyrics: recognition failed for', r.title); return 'skip'; }
+  const text = finishRecognised(h.raw, h.grid);
+  if (!text) return 'skip'; // instrumental / nothing understandable
+  // only an older automatic text may be replaced (redo); anything else that appeared meanwhile wins
+  run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO UPDATE SET text=excluded.text,synced=1 WHERE lyrics.source='auto'", id, text, id);
+  return 'done';
+}
+
+// The user pasted lyrics without times: listen to the song and lay the lines over what is heard.
+const alignJobs = new Map<string, string>(); // song → the text as it was when asked
+const alignFailed = new Map<string, string>();
+function alignLater(id: string, text: string) { alignFailed.delete(id); alignJobs.set(id, text); void pumpRecognition(); }
+async function alignOne(id: string, text: string): Promise<'done' | 'later'> {
+  const r = get('SELECT path FROM tracks WHERE id=?', id);
+  if (!r) return 'done';
+  const h = await listen(id, r.path, text);
+  if (h.kind === 'later') return 'later';
+  if (h.kind === 'fail') { alignFailed.set(id, 'The server could not listen to this song.'); return 'done'; }
+  const lines = alignText(text, recognisedWords(h.raw));
+  if (!lines) { alignFailed.set(id, 'These lyrics do not seem to match the song – check that it is the right text.'); return 'done'; }
+  if (h.grid) snapToBeats(lines, h.grid);
+  // the text may have been edited meanwhile: only the exact text that was aligned is replaced
+  run("UPDATE lyrics SET text=?,synced=1 WHERE trackId=? AND text=? AND source<>'auto'", toLrc(lines), id, text);
+  return 'done';
 }
 
 async function pumpRecognition() {
   if (asrRunning || asrOff) return;
   asrRunning = true;
   try {
-    while (asrQueue.size && !asrOff) {
+    while ((alignJobs.size || asrQueue.size) && !asrOff) {
+      if (alignJobs.size) { // asked for by a person: before the background work
+        const [id, text] = alignJobs.entries().next().value as [string, string];
+        alignJobs.delete(id);
+        asrBusy = id;
+        const res = await alignOne(id, text).catch((e) => { console.warn('lyrics:', (e as Error).message); alignFailed.set(id, 'Something went wrong.'); return 'done' as const; });
+        asrBusy = null;
+        if (res === 'later') { alignFailed.set(id, 'The speech model is not available yet – try again later.'); alignJobs.clear(); }
+        continue;
+      }
       const id = asrQueue.values().next().value as string;
       asrQueue.delete(id);
       asrBusy = id;
@@ -787,7 +823,7 @@ async function api(req: Req, res: Res, url: URL) {
     return json(res, 202, { queued: ids.length });
   }
   if (p === '/api/lyrics/auto' && m === 'GET') {
-    return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get('SELECT title FROM tracks WHERE id=?', asrBusy)?.title ?? null : null });
+    return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + alignJobs.size + (asrBusy ? 1 : 0), working: asrBusy ? get('SELECT title FROM tracks WHERE id=?', asrBusy)?.title ?? null : null });
   }
   if (p === '/api/home' && m === 'GET') {
     const recent = all('SELECT trackId, MAX(at) at FROM plays WHERE user=? GROUP BY trackId ORDER BY at DESC LIMIT 40', user).map((r) => r.trackId as string);
@@ -876,6 +912,24 @@ async function api(req: Req, res: Res, url: URL) {
     const abs = path.join(MUSIC, r.path);
     try { return sendFile(req, res, abs, MIME[path.extname(abs).toLowerCase()] ?? 'application/octet-stream', await fsp.stat(abs)); }
     catch { return json(res, 404, { error: 'file missing' }); }
+  }
+
+  mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/align$/);
+  if (mm && m === 'GET') { // where is the "fit these lyrics to the song" job
+    const id = mm[1];
+    return json(res, 200, { state: alignFailed.has(id) ? 'failed' : alignJobs.has(id) || asrBusy === id ? 'working' : 'idle', message: alignFailed.get(id) ?? null });
+  }
+  if (mm && m === 'POST') {
+    const id = mm[1];
+    const t = get('SELECT duration FROM tracks WHERE id=?', id);
+    if (!t) return json(res, 404, { error: 'not found' });
+    if (asrOff) return json(res, 503, { error: 'automatic lyrics are not available on this server' });
+    if (t.duration < 20 || t.duration > 1200) return json(res, 400, { error: 'only songs between 20 seconds and 20 minutes can be synced' });
+    const row = get('SELECT text,synced,source FROM lyrics WHERE trackId=?', id);
+    if (!row || row.source === 'auto') return json(res, 400, { error: 'save the lyrics first' });
+    if (row.synced) return json(res, 409, { error: 'these lyrics already have times' });
+    alignLater(id, row.text as string);
+    return json(res, 202, { queued: true });
   }
 
   mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/recognize$/);

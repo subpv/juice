@@ -130,6 +130,8 @@ export class HttpBackend implements Backend {
   recogniseLyrics(id: string): Promise<{ queued: boolean }> { return this.acct(`/api/tracks/${id}/lyrics/recognize`, 'POST'); }
   redoAutoLyrics(): Promise<{ queued: number }> { return this.acct('/api/lyrics/auto/redo', 'POST'); }
   lyricsSources(): Promise<Record<string, string>> { return this.acct('/api/lyrics/sources', 'GET'); }
+  alignLyrics(id: string): Promise<{ queued: boolean }> { return this.acct(`/api/tracks/${id}/lyrics/align`, 'POST'); }
+  alignStatus(id: string): Promise<{ state: 'idle' | 'working' | 'failed'; message: string | null }> { return this.acct(`/api/tracks/${id}/lyrics/align`, 'GET'); }
   autoLyricsStatus(): Promise<{ enabled: boolean; waiting: number; working: string | null }> { return this.acct('/api/lyrics/auto', 'GET'); }
   changePassword(current: string, next: string) { return this.acct('/api/auth/password', 'POST', { current, next }); }
   listDevices(): Promise<Device[]> { return this.acct('/api/auth/sessions', 'GET'); }

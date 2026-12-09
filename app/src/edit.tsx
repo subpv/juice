@@ -110,6 +110,7 @@ export function LyricsEditor() {
   const t = lyricsEditing.value;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState('');
+  const [fit, setFit] = useState(true);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!t) return;
@@ -117,10 +118,18 @@ export function LyricsEditor() {
     account().getLyrics(t.id).then((l) => setText(l?.text ?? ''));
   }, [t]);
   if (!t) return null;
+  const needsSync = !t.audiobook && text.trim().length > 20 && !/\[\d+:\d{2}/.test(text);
   const close = () => (lyricsEditing.value = null);
   const save = async () => {
     setBusy('save');
-    try { await account().saveLyrics(t.id, text); lyricsCache.delete(t.id); showToast(text.trim() ? 'Lyrics saved' : 'Lyrics removed'); close(); }
+    try {
+      await account().saveLyrics(t.id, text); lyricsCache.delete(t.id);
+      let msg = text.trim() ? 'Lyrics saved' : 'Lyrics removed';
+      if (needsSync && fit) {
+        try { await account().alignLyrics(t.id); msg = 'Lyrics saved – fitting them to the song, this takes a few minutes'; } catch (e) { msg = 'Lyrics saved (' + (e as Error).message + ')'; }
+      }
+      showToast(msg); close();
+    }
     catch (err) { showToast((err as Error).message); } finally { setBusy(''); }
   };
   return (
@@ -143,6 +152,7 @@ export function LyricsEditor() {
           <input ref={file} type="file" accept=".lrc,.txt,text/plain" hidden onChange={async (ev) => { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) setText((await f.text()).trim()); }} />
         </div>
         <p class="muted small">Unreleased songs won’t be found online – paste them here or import an .lrc file. Put a .lrc next to the song on the server and it is picked up automatically.</p>
+        {needsSync && <label class="check"><input type="checkbox" checked={fit} onChange={(ev) => setFit((ev.target as HTMLInputElement).checked)} /> Fit these lyrics to the song automatically (a few minutes)</label>}
         <div class="dlg-actions">
           <button type="button" class="pill ghost" onClick={close}>Cancel</button>
           <button type="submit" class="pill" disabled={busy === 'save'}>Save</button>
@@ -156,7 +166,7 @@ const lyricsCache = new Map<string, Lyrics | null>();
 const loadLyrics = async (id: string) => {
   if (lyricsCache.get(id)) return lyricsCache.get(id)!;
   const l = await account().getLyrics(id).catch(() => null);
-  if (l) lyricsCache.set(id, l); // "none" is not remembered: the server may have found the words by now
+  if (l?.synced) lyricsCache.set(id, l); // only finished (timed) lyrics are kept; plain ones may get times soon // "none" is not remembered: the server may have found the words by now
   return l;
 };
 interface LrcLine { t: number; text: string }
@@ -176,6 +186,17 @@ export const lyricsOn = signal(false);
 export function LyricsPane({ t }: { t: Track }) {
   const [l, setL] = useState<Lyrics | null | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
+  const [fitting, setFitting] = useState<string | null>(null); // null = nothing running, '' = running, else the failure
+  useEffect(() => { // while the server is fitting the text, look for the result now and then
+    if (fitting !== '') return;
+    const iv = setInterval(async () => {
+      const s = await account().alignStatus(t.id).catch(() => null);
+      if (!s || s.state === 'working') return;
+      if (s.state === 'failed') { setFitting(s.message ?? 'Failed'); return; }
+      setFitting(null); lyricsCache.delete(t.id); setL(await account().getLyrics(t.id).catch(() => null));
+    }, 8000);
+    return () => clearInterval(iv);
+  }, [fitting, t.id]);
   useEffect(() => { setL(undefined); let live = true; loadLyrics(t.id).then((x) => live && setL(x)); return () => { live = false; }; }, [t.id, lyricsEditing.value === null]);
   const lines = l?.synced ? parseLrc(l.text) : null;
   let active = -1;
@@ -201,6 +222,9 @@ export function LyricsPane({ t }: { t: Track }) {
       ))}
       {l && !lines && l.text.split(/\r?\n/).map((ln, i) => <p key={i} class="lyp">{ln || '\u00a0'}</p>)}
       {l?.source === 'auto' && <p class="muted small lyauto">Recognised automatically – may contain mistakes. Edit to correct.</p>}
+      {l && !l.synced && l.source !== 'auto' && !t.audiobook && (fitting === '' ? <p class="muted small lyauto">Fitting the lyrics to the song…</p> : <>
+        {fitting && <p class="muted small lyauto">{fitting}</p>}
+        <button class="link small" onClick={async () => { try { await account().alignLyrics(t.id); setFitting(''); showToast('Fitting the lyrics to the song – a few minutes'); } catch (e) { showToast((e as Error).message); } }}>Sync to the song</button></>)}
       {l && <button class="link small lyredit" onClick={() => (lyricsEditing.value = t)}>Edit lyrics</button>}
     </div>
   );

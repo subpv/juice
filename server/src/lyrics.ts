@@ -155,3 +155,77 @@ export function splitNotes(lrc: string): string {
   });
   return toLrc(out);
 }
+
+// ---- fit pasted lyrics onto the audio ----------------------------------------------------------
+export interface Word { t: number; w: string }
+const normWord = (w: string) => w.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+
+/** whisper's word-per-line LRC → plain list of (time, normalised word). */
+export function recognisedWords(raw: string): Word[] {
+  const out: Word[] = [];
+  for (const tk of parseLrc(raw)) {
+    if (/^\s*[[(].*[\])]\s*$/.test(tk.text)) continue;
+    for (const piece of tk.text.split(/[♪♫\s]+/)) { const w = normWord(piece); if (w) out.push({ t: tk.t, w }); }
+  }
+  return out;
+}
+
+const lev = (a: string, b: string) => {
+  const d: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+  return d[b.length];
+};
+const sim = (a: string, b: string) => {
+  if (a === b) return 1;
+  if (Math.min(a.length, b.length) < 3) return 0;
+  return 1 - lev(a, b) / Math.max(a.length, b.length) >= 0.72 ? 0.6 : 0; // misheard by a letter or two still counts
+};
+
+/**
+ * Lays the user's own lines (kept exactly as written) over what whisper heard: every word of the text is matched in order to a heard word
+ * (global alignment, so a missed or invented word doesn't throw the rest off). A line starts where its first matched word starts.
+ * null if too little matches – then it is probably the wrong text for this song.
+ */
+export function alignText(text: string, heard: Word[]): Line[] | null {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[[(].*[\])]$/.test(l)); // section headers like [Chorus] go
+  const pw: { w: string; line: number; pos: number }[] = [];
+  lines.forEach((l, li) => { let pos = 0; for (const piece of l.split(/\s+/)) { const w = normWord(piece); if (w) pw.push({ w, line: li, pos: pos++ }); } });
+  const n = pw.length, m = heard.length;
+  if (n < 4 || m < 4) return null;
+  const W = m + 1, S = new Float32Array((n + 1) * W), B = new Uint8Array((n + 1) * W); // B: 1 diagonal, 2 skip text word, 3 skip heard word
+  for (let i = 1; i <= n; i++) { S[i * W] = S[(i - 1) * W] - 0.5; B[i * W] = 2; }
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+    const s = sim(pw[i - 1].w, heard[j - 1].w);
+    const diag = S[(i - 1) * W + j - 1] + (s ? 2 * s : -1), up = S[(i - 1) * W + j] - 0.5, left = S[i * W + j - 1] - 0.3;
+    const best = Math.max(diag, up, left);
+    S[i * W + j] = best; B[i * W + j] = best === diag ? 1 : best === up ? 2 : 3;
+  }
+  let j = 0, bs = -Infinity; // the text must be used completely, but may start and end anywhere in what was heard
+  for (let c = 0; c <= m; c++) if (S[n * W + c] > bs) { bs = S[n * W + c]; j = c; }
+  const at = new Array<number>(n).fill(-1);
+  for (let i = n; i > 0 && j >= 0;) {
+    const b = B[i * W + j];
+    if (i > 0 && j > 0 && b === 1) { if (sim(pw[i - 1].w, heard[j - 1].w)) at[i - 1] = j - 1; i--; j--; }
+    else if (b === 2 || j === 0) i--;
+    else j--;
+  }
+  const matched = at.filter((x) => x >= 0).length;
+  if (matched < 0.35 * n) return null;
+  const start: (number | null)[] = lines.map(() => null);
+  pw.forEach((p, k) => { if (at[k] >= 0 && start[p.line] === null) start[p.line] = Math.max(0, heard[at[k]].t - p.pos * 0.35); });
+  const known = start.map((t, i) => (t === null ? -1 : i)).filter((i) => i >= 0);
+  const words = lines.map((l) => Math.max(1, l.split(/\s+/).length));
+  const t: number[] = start.map((v) => v ?? NaN);
+  for (let i = 0; i < t.length; i++) {
+    if (!Number.isNaN(t[i])) continue;
+    const prev = known.filter((k) => k < i).pop(), next = known.find((k) => k > i);
+    if (prev !== undefined && next !== undefined) {
+      let before = 0, total = 0;
+      for (let k = prev; k < next; k++) { total += words[k]; if (k < i) before += words[k]; }
+      t[i] = (start[prev] as number) + ((start[next] as number) - (start[prev] as number)) * (before / total);
+    } else if (prev !== undefined) { let d = 0; for (let k = prev; k < i; k++) d += words[k]; t[i] = (start[prev] as number) + d * 0.4; }
+    else { let d = 0; for (let k = i; k < (next as number); k++) d += words[k]; t[i] = Math.max(0, (start[next as number] as number) - d * 0.4); }
+  }
+  for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1]) t[i] = t[i - 1] + 0.01; // keep the order
+  return lines.map((text, i) => ({ t: t[i], text }));
+}
