@@ -9,7 +9,7 @@ import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { fmt } from './util';
+import { fmt, credits } from './util';
 import { askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
@@ -142,7 +142,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
           <Cover src={t.cover} size={44} />
           <div class="meta">
             <div class="title">{t.title}</div>
-            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.audiobook && positions.value[t.id] ? <span class="resume">Continue at {fmt(positions.value[t.id].pos)} · </span> : null}{t.artist}</div>
+            <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.audiobook && positions.value[t.id] ? <span class="resume">Continue at {fmt(positions.value[t.id].pos)} · </span> : null}{credits(t)}</div>
           </div>
           <div class="muted album">{t.album}</div>
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>
@@ -339,7 +339,7 @@ export function PlayerBar() {
         {...miniSwipe}>
         <div class="np">
           <Cover src={t.cover} size={52} />
-          <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>
+          <div class="meta"><div class="title">{t.title}</div><div class="muted small">{credits(t)}</div></div>
           <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart on={liked.value.has(t.id)} /></button>
         </div>
         <div class="center"><Controls /><Seek /></div>
@@ -365,7 +365,7 @@ export function PlayerBar() {
             (e.currentTarget as HTMLElement).appendChild(h); setTimeout(() => h.remove(), 700);
           }}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">
-            <div key={t.id} class="swapin"><div class="title big">{t.title}</div><div class="muted">{t.artist} · {t.album}</div></div>
+            <div key={t.id} class="swapin"><div class="title big">{t.title}</div><div class="muted">{credits(t)} · {t.album}</div></div>
             <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart size={26} on={liked.value.has(t.id)} /></button>
           </div>
           <Seek />

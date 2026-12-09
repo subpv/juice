@@ -43,3 +43,10 @@ export const fmtLong = (s: number) => {
 };
 
 export const songCount = (n: number) => `${n} song${n === 1 ? '' : 's'}`;
+
+/** Line under a song title: the artists, then the producers ("Juice WRLD, Max Chris"). */
+export const credits = (t: Track) => {
+  const seen = new Set<string>(); const out: string[] = [];
+  for (const n of [...(t.artists?.length ? t.artists : [t.artist]), ...(t.producers ?? [])]) { const k = artistKey(n); if (n && !seen.has(k)) { seen.add(k); out.push(n); } }
+  return out.join(', ');
+};

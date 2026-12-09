@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Cover } from './components';
 import * as I from './icons';
 import { player } from './store';
-import { fmt } from './util';
+import { fmt, credits } from './util';
 import { dismissDown, gesture, isPhone, justSwiped, swiped } from './gestures';
 
 export const queueOpen = signal(false);
@@ -100,7 +100,7 @@ export function QueuePanel() {
             <div class="qlabel">Now playing</div>
             <div class="qrow now">
               <Cover src={q[cur].cover} size={44} />
-              <div class="meta"><div class="title">{q[cur].title}</div><div class="muted small">{q[cur].artist}</div></div>
+              <div class="meta"><div class="title">{q[cur].title}</div><div class="muted small">{credits(q[cur])}</div></div>
               {player.playing.value ? <span class="eq"><i /><i /><i /></span> : <I.Pause size={18} />}
             </div>
           </>
@@ -116,7 +116,7 @@ export function QueuePanel() {
               }} {...rowSwipe(i)}>
                 <button class="qplay" onPointerDown={(e) => (tapY.current = e.clientY)} onClick={(e) => { if (!justSwiped() && Math.abs(e.clientY - tapY.current) < 12) player.jump(cur + 1 + i); }} aria-label={`Play ${t.title}`}>
                   <Cover src={t.cover} size={44} />
-                  <div class="meta"><div class="title">{t.title}</div><div class="muted small">{t.artist}</div></div>
+                  <div class="meta"><div class="title">{t.title}</div><div class="muted small">{credits(t)}</div></div>
                 </button>
                 <span class="muted small dur">{fmt(t.duration)}</span>
                 <button class="icon" aria-label="Remove from queue" onClick={() => player.removeFromQueue(cur + 1 + i)}><I.X size={18} /></button>

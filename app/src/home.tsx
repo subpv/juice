@@ -4,6 +4,7 @@ import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { home, liked, loading, player, playlists, positions, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
+import { credits } from './util';
 
 function albumsOf(list: Track[], max: number) {
   const seen = new Map<string, Track[]>();
@@ -44,7 +45,7 @@ const TrackCard = ({ t, list, i }: { t: Track; list: Track[]; i: number }) => (
   <button class={'card' + (player.current.value?.id === t.id ? ' on' : '')} style={{ '--i': i }} onClick={() => player.playList(list, list.indexOf(t))}>
     <Cover src={t.cover} />
     <div class="title">{t.title}</div>
-    <div class="muted small">{t.artist}</div>
+    <div class="muted small">{credits(t)}</div>
   </button>
 );
 
