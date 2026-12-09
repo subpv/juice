@@ -369,7 +369,7 @@ export function Settings() {
           <button class="pill ghost" onClick={() => (view.value = { name: 'autolyrics' })}>Lyrics recognition</button>
         </div>
       </div>
-      <p class="muted small">Juice {__APP_VERSION__} · {platform()}</p>
+      <p class="muted small">Juice {__APP_VERSION__} · {platform()}{(window as any).__juiceOffline ? ` · offline copy (${(window as any).__juiceOffline})` : ''}</p>
     </>
   );
 }

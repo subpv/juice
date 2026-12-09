@@ -7,7 +7,7 @@ import './styles.css';
 
 installCrashReporter();
 
-const isTauri = !!(window as any).__TAURI_INTERNALS__;
+const isTauri = !!(window as any).__TAURI_INTERNALS__ || !!(window as any).__TAURI__ || location.protocol === 'tauri:' || location.hostname === 'tauri.localhost' || /tauri/i.test(navigator.userAgent);
 const params = new URLSearchParams(location.search);
 if (params.get('shell') === 'desktop') localStorage.setItem('juice.shell', 'desktop');
 if (isTauri || localStorage.getItem('juice.shell') === 'desktop') {
@@ -20,9 +20,14 @@ if (isTauri || localStorage.getItem('juice.shell') === 'desktop') {
 async function start() {
   if (isTauri && location.origin !== DEFAULT_SERVER) {
     try {
-      const r = await fetch(DEFAULT_SERVER + '/api/health', { signal: AbortSignal.timeout(4000) });
-      if (r.ok) { location.replace(DEFAULT_SERVER + '/?shell=desktop'); return; }
-    } catch { /* server unreachable: use the bundled app */ }
+      // no AbortSignal.timeout / CORS reliance: older WebKitGTK lacks the first, and a no-cors request is enough to know the server answers
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 5000);
+      await fetch(DEFAULT_SERVER + '/api/health', { signal: ctl.signal, mode: 'no-cors', cache: 'no-store' });
+      clearTimeout(timer);
+      location.replace(DEFAULT_SERVER + '/?shell=desktop');
+      return;
+    } catch (e) { (window as any).__juiceOffline = String((e as Error)?.message ?? e).slice(0, 60); /* server unreachable: use the bundled app */ }
   }
   render(<App />, document.getElementById('app')!);
 }
