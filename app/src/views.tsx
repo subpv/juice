@@ -361,6 +361,7 @@ export function Settings() {
         <b>Library tools</b>
         <div class="row">
           <button class="pill ghost" onClick={() => (view.value = { name: 'dupes' })}>Find duplicate songs</button>
+          <button class="pill ghost" onClick={() => (view.value = { name: 'autolyrics' })}>Lyrics recognition</button>
         </div>
       </div>
       <div class="panel">

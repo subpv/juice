@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import * as I from './icons';
 import { Cover } from './components';
 import { askConfirm } from './dialog';
-import { deleteTrack, refresh, showToast, tracks, view } from './store';
+import { account, deleteTrack, refresh, showToast, tracks, view } from './store';
 import type { Track } from './types';
 
 const norm = (s: string) => s.toLowerCase().replace(/[(\[].*?[)\]]/g, ' ').replace(/\b(feat|ft|official|video|audio|lyrics?|remaster(ed)?)\b.*/g, ' ').replace(/[^a-z0-9]+/g, '');
@@ -50,6 +50,47 @@ export function Dupes() {
           ))}
         </div>
       ))}
+    </>
+  );
+}
+
+/** Pick a song and run the automatic lyrics recognition on it again. Songs with own text are protected by the server. */
+export function AutoLyricsTool() {
+  const [q, setQ] = useState('');
+  const [src, setSrc] = useState<Record<string, string>>({});
+  const [st, setSt] = useState<{ enabled: boolean; waiting: number; working: string | null } | null>(null);
+  const [asked, setAsked] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    const load = () => { account().lyricsSources().then((x) => live && setSrc(x)).catch(() => {}); account().autoLyricsStatus().then((x) => { if (!live) return; setSt(x); if (!x.waiting) setAsked(new Set()); }).catch(() => {}); };
+    load(); const t = setInterval(load, 8000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = tracks.value.filter((t) => !t.audiobook && (!w.length || w.every((x) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(x)))).slice(0, 60);
+  const label = (id: string) => (asked.has(id) ? 'Queued…' : !(id in src) ? 'No lyrics' : src[id] === 'auto' ? 'Automatic' : 'Own text');
+  return (
+    <>
+      <button class="link back" onClick={() => (view.value = { name: 'settings' })}>‹ Settings</button>
+      <header class="pagehead"><h1>Lyrics recognition</h1></header>
+      <p class="muted small">Pick a song to let the server listen to it again. Songs with your own or downloaded lyrics are never replaced.{st?.enabled === false ? ' Automatic lyrics are off on this server.' : st ? ` ${st.waiting ? `${st.waiting} waiting${st.working ? ` · now: ${st.working}` : ''}` : 'Nothing waiting.'}` : ''}</p>
+      <input class="searchbox" type="search" placeholder="Find a song" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+      <div class="tracks">
+        {list.map((t) => (
+          <div class="track toolrow">
+            <Cover src={t.cover} />
+            <div class="meta">
+              <div class="title">{t.title}</div>
+              <div class="muted small">{t.artist} · {label(t.id)}</div>
+            </div>
+            <button class="pill ghost" disabled={asked.has(t.id) || st?.enabled === false || (t.id in src && src[t.id] !== 'auto')} onClick={async () => {
+              try { await account().recogniseLyrics(t.id); setAsked(new Set([...asked, t.id])); showToast('Queued – the lyrics appear in a few minutes'); }
+              catch (e) { showToast((e as Error).message); }
+            }}>{t.id in src && src[t.id] === 'auto' ? 'Run again' : 'Recognise'}</button>
+          </div>
+        ))}
+        {!list.length && <p class="muted empty">No songs found.</p>}
+      </div>
     </>
   );
 }

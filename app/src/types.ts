@@ -41,6 +41,7 @@ export type View =
   | { name: 'upload'; artist?: string }
   | { name: 'settings' }
   | { name: 'dupes' }
+  | { name: 'autolyrics' }
   | { name: 'collection'; kind: 'album' | 'artist' | 'playlist'; key: string };
 
 export interface Lyrics { text: string; synced: boolean; source: string }

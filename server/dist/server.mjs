@@ -21260,6 +21260,7 @@ async function api(req, res, url) {
     else run("INSERT INTO positions(user,trackId,pos,at) VALUES(?,?,?,?) ON CONFLICT(user,trackId) DO UPDATE SET pos=excluded.pos,at=excluded.at", user, String(trackId), at, Date.now());
     return json(res, 200, { ok: true });
   }
+  if (p === "/api/lyrics/sources" && m === "GET") return json(res, 200, Object.fromEntries(all("SELECT trackId,source FROM lyrics").map((r) => [r.trackId, r.source])));
   if (p === "/api/lyrics/auto" && m === "GET") {
     return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
   }
@@ -21369,13 +21370,14 @@ Issue: ${r.issue}
   }
   mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/recognize$/);
   if (mm && m === "POST") {
-    const t = get("SELECT audiobook FROM tracks WHERE id=?", mm[1]);
+    const t = get("SELECT audiobook,duration FROM tracks WHERE id=?", mm[1]);
     if (!t) return json(res, 404, { error: "not found" });
     if (t.audiobook) return json(res, 400, { error: "H\xF6rspiele get no lyrics" });
+    if (t.duration < 20 || t.duration > 900) return json(res, 400, { error: "only songs between 20 seconds and 15 minutes are recognised" });
     if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
-    const cur = get("SELECT source FROM lyrics WHERE trackId=?", mm[1]);
+    const cur = await findLyrics(mm[1]);
     if (cur && cur.source !== "auto") return json(res, 409, { error: "this song already has lyrics" });
-    if (cur) run("DELETE FROM lyrics WHERE trackId=?", mm[1]);
+    run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", mm[1]);
     run("UPDATE tracks SET asrTried=NULL WHERE id=?", mm[1]);
     recogniseLater(mm[1]);
     return json(res, 202, { queued: true });
