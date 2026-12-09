@@ -1024,6 +1024,8 @@ async function web(req: Req, res: Res, url: URL) {
   let st = await fsp.stat(f).catch(() => null);
   if (!st || st.isDirectory()) { f = path.join(WEB, 'index.html'); st = await fsp.stat(f).catch(() => null); }
   if (!st) return json(res, 404, { error: 'web app not bundled' });
+  // The page itself (and anything not content-hashed) must be re-checked every time, or an app keeps showing the old version for a day.
+  res.setHeader('Cache-Control', f.includes(path.sep + 'assets' + path.sep) ? 'public, max-age=31536000, immutable' : 'no-cache');
   sendFile(req, res, f, WEB_MIME[path.extname(f)] ?? 'application/octet-stream', st);
 }
 

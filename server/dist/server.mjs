@@ -21867,6 +21867,7 @@ async function web(req, res, url) {
     st = await fsp.stat(f).catch(() => null);
   }
   if (!st) return json(res, 404, { error: "web app not bundled" });
+  res.setHeader("Cache-Control", f.includes(path.sep + "assets" + path.sep) ? "public, max-age=31536000, immutable" : "no-cache");
   sendFile(req, res, f, WEB_MIME[path.extname(f)] ?? "application/octet-stream", st);
 }
 async function appFiles(req, res, url) {
