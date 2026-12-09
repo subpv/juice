@@ -14,7 +14,8 @@ export const byTrackNo = (a: Track, b: Track) => (a.trackNo ?? 0) - (b.trackNo ?
 export const artistKey = (n: string) =>
   n.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
-const creditedArtists = (t: Track) => (t.artists?.length ? t.artists : [t.artist]).filter(Boolean);
+// producers count as artists too: they get their own page with the songs they produced
+const creditedArtists = (t: Track) => [...(t.artists?.length ? t.artists : [t.artist]), ...(t.producers ?? [])].filter(Boolean);
 
 export function artistIndex(tracks: Track[]) {
   const m = new Map<string, { names: Map<string, number>; tracks: Track[] }>();

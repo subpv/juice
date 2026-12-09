@@ -229,7 +229,7 @@ export function SearchView() {
   const fold = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const q = fold(query.value.trim());
   const words = q.split(/\s+/).filter(Boolean);
-  const hits = q ? tracks.value.filter((t) => { const h = fold(`${t.title} ${t.artist} ${(t.artists ?? []).join(' ')} ${t.album}`); return words.every((w) => h.includes(w)); }) : [];
+  const hits = q ? tracks.value.filter((t) => { const h = fold(`${t.title} ${t.artist} ${(t.artists ?? []).join(' ')} ${(t.producers ?? []).join(' ')} ${t.album}`); return words.every((w) => h.includes(w)); }) : [];
   return (
     <>
       <PageHead title="Search" />
