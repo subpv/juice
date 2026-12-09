@@ -34,7 +34,7 @@ import com.google.android.gms.common.images.WebImage;
 public class CastPlugin extends Plugin {
     static CastPlugin live;
     private CastContext ctx;
-    private boolean ok = false;
+    private boolean ok = false, tried = false;
     private RemoteMediaClient attached;
 
     private final RemoteMediaClient.Callback callback = new RemoteMediaClient.Callback() {
@@ -55,18 +55,24 @@ public class CastPlugin extends Plugin {
         @Override public void onSessionSuspended(CastSession s, int reason) {}
     };
 
-    @Override public void load() {
-        live = this;
-        getActivity().runOnUiThread(() -> {
-            try {
-                if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getContext()) != ConnectionResult.SUCCESS) return;
-                ctx = CastContext.getSharedInstance(getContext());
-                ctx.getSessionManager().addSessionManagerListener(sessions, CastSession.class);
-                ok = true;
-                CastSession s = ctx.getSessionManager().getCurrentCastSession();
-                if (s != null && s.isConnected()) attach(s);
-            } catch (Throwable e) { ok = false; }
-        });
+    @Override public void load() { live = this; } // nothing heavy at start-up: the Cast SDK is only woken up when you open the Chromecast list
+
+    /** Wakes the Cast SDK (once). Must run on the UI thread; never throws. */
+    private void ensure() {
+        if (ok || tried) return;
+        tried = true;
+        try {
+            if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getContext()) != ConnectionResult.SUCCESS) return;
+            ctx = CastContext.getSharedInstance(getContext());
+            ctx.getSessionManager().addSessionManagerListener(sessions, CastSession.class);
+            ok = true;
+            CastSession s = ctx.getSessionManager().getCurrentCastSession();
+            if (s != null && s.isConnected()) attach(s);
+        } catch (Throwable e) { ok = false; }
+    }
+
+    private boolean playServices() {
+        try { return GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getContext()) == ConnectionResult.SUCCESS; } catch (Throwable e) { return false; }
     }
 
     @Override protected void handleOnDestroy() {
@@ -87,7 +93,7 @@ public class CastPlugin extends Plugin {
         JSObject o = new JSObject();
         CastSession s = session();
         boolean on = s != null && s.isConnected();
-        o.put("available", ok);
+        o.put("available", ok || playServices());
         o.put("connected", on);
         o.put("name", on && s.getCastDevice() != null ? s.getCastDevice().getFriendlyName() : "");
         return o;
@@ -131,9 +137,10 @@ public class CastPlugin extends Plugin {
     /** Device picker (or the "connected to … / disconnect" dialog while casting). */
     @PluginMethod
     public void showPicker(PluginCall call) {
-        if (!ok) { call.reject("Chromecast is not available on this phone"); return; }
         getActivity().runOnUiThread(() -> {
             try {
+                ensure();
+                if (!ok) { call.reject("Chromecast is not available on this phone"); return; }
                 FragmentActivity fa = (FragmentActivity) getActivity();
                 MediaRouteSelector sel = ctx.getMergedSelector();
                 MediaRouter router = MediaRouter.getInstance(getContext());
