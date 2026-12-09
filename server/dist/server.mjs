@@ -20819,6 +20819,8 @@ async function rescan() {
     scanning = false;
     queueUnanalysed();
     if (AUTO_LYRICS) queueUnrecognised();
+    inheritAlbumCover().catch(() => {
+    });
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get("SELECT COUNT(*) n FROM tracks").n} tracks`);
   }
 }
@@ -21495,14 +21497,25 @@ async function setCover(id, data) {
   await fsp.writeFile(path.join(DATA, "covers", id + (png ? ".png" : ".jpg")), data);
   run("UPDATE tracks SET hasCover=1,edited=? WHERE id=?", Date.now(), id);
 }
+var albumKey = (a) => a.toLowerCase().replace(/\s+/g, " ").trim();
+var artistSet = (r) => {
+  const l = [r.artist];
+  try {
+    l.push(...JSON.parse(r.artists || "[]"));
+  } catch {
+  }
+  return new Set(l.map((x) => x.toLowerCase().trim()).filter(Boolean));
+};
 async function inheritAlbumCover(id) {
-  const me = get("SELECT album,artist,hasCover FROM tracks WHERE id=?", id);
-  if (!me || me.hasCover) return;
-  for (const sib of all("SELECT id FROM tracks WHERE album=? AND artist=? AND id<>? AND hasCover=1 AND edited>1", me.album, me.artist, id)) {
+  const bare = id ? all("SELECT id,album,artist,artists FROM tracks WHERE id=? AND hasCover=0", id) : all("SELECT id,album,artist,artists FROM tracks WHERE hasCover=0");
+  if (!bare.length) return;
+  const donors = all("SELECT id,album,artist,artists FROM tracks WHERE hasCover=1 AND edited>1");
+  for (const me of bare) {
+    const mine = artistSet(me), key = albumKey(me.album);
+    const sib = donors.find((d) => albumKey(d.album) === key && [...artistSet(d)].some((a) => mine.has(a)));
+    if (!sib) continue;
     const f = [".jpg", ".png"].map((e) => path.join(DATA, "covers", sib.id + e)).find((x) => fs2.existsSync(x));
-    if (!f) continue;
-    await setCover(id, await fsp.readFile(f));
-    return;
+    if (f) await setCover(me.id, await fsp.readFile(f));
   }
 }
 async function readBuffer2(req, max) {

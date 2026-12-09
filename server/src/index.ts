@@ -194,6 +194,7 @@ async function rescan() {
     scanning = false;
     queueUnanalysed();
     if (AUTO_LYRICS) queueUnrecognised();
+    inheritAlbumCover().catch(() => {}); // songs that still lack the album's cover get it now
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get('SELECT COUNT(*) n FROM tracks')!.n} tracks`);
   }
 }
@@ -691,15 +692,19 @@ async function setCover(id: string, data: Buffer) {
   await fsp.writeFile(path.join(DATA, 'covers', id + (png ? '.png' : '.jpg')), data);
   run('UPDATE tracks SET hasCover=1,edited=? WHERE id=?', Date.now(), id);
 }
-/** A song that arrives without a cover of its own gets the cover the owner picked for the rest of its album. */
-async function inheritAlbumCover(id: string) {
-  const me = get('SELECT album,artist,hasCover FROM tracks WHERE id=?', id);
-  if (!me || me.hasCover) return;
-  for (const sib of all('SELECT id FROM tracks WHERE album=? AND artist=? AND id<>? AND hasCover=1 AND edited>1', me.album, me.artist, id)) {
+/** A song without a cover of its own gets the cover the owner picked for the rest of its album (same album name, shared artist). */
+const albumKey = (a: string) => a.toLowerCase().replace(/\s+/g, ' ').trim();
+const artistSet = (r: Row) => { const l = [r.artist as string]; try { l.push(...(JSON.parse((r.artists as string) || '[]') as string[])); } catch { /* ignore */ } return new Set(l.map((x) => x.toLowerCase().trim()).filter(Boolean)); };
+async function inheritAlbumCover(id?: string) {
+  const bare = id ? all('SELECT id,album,artist,artists FROM tracks WHERE id=? AND hasCover=0', id) : all('SELECT id,album,artist,artists FROM tracks WHERE hasCover=0');
+  if (!bare.length) return;
+  const donors = all('SELECT id,album,artist,artists FROM tracks WHERE hasCover=1 AND edited>1');
+  for (const me of bare) {
+    const mine = artistSet(me), key = albumKey(me.album as string);
+    const sib = donors.find((d) => albumKey(d.album as string) === key && [...artistSet(d)].some((a) => mine.has(a)));
+    if (!sib) continue;
     const f = ['.jpg', '.png'].map((e) => path.join(DATA, 'covers', sib.id + e)).find((x) => fs.existsSync(x));
-    if (!f) continue;
-    await setCover(id, await fsp.readFile(f));
-    return;
+    if (f) await setCover(me.id as string, await fsp.readFile(f));
   }
 }
 async function readBuffer(req: Req, max: number) {
