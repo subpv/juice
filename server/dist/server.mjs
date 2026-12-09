@@ -20581,6 +20581,7 @@ var WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? "whisper-cli";
 var WHISPER_DIR = path.join(DATA, "whisper");
 var WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 6e4;
 var WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? "") ? process.env.JUICE_WHISPER_LANG : "auto";
+var WHISPER_VAD = process.env.JUICE_WHISPER_VAD !== "0";
 var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 var asrOff = process.env.JUICE_TRANSCRIBE === "0";
 var asrBusy = null;
@@ -20605,11 +20606,29 @@ async function whisperModel() {
   if (fs2.existsSync(file)) return file;
   await fsp.mkdir(WHISPER_DIR, { recursive: true });
   console.log(`lyrics: downloading speech model "${name}" (one time)`);
-  const r = await fetch(process.env.JUICE_WHISPER_MODEL_URL ?? `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin`);
-  if (!r.ok || !r.body) throw new Error(`model download failed (${r.status})`);
+  await downloadTo(process.env.JUICE_WHISPER_MODEL_URL ?? `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin`, file);
+  return file;
+}
+async function downloadTo(url, file) {
+  await fsp.mkdir(WHISPER_DIR, { recursive: true });
+  const r = await fetch(url);
+  if (!r.ok || !r.body) throw new Error(`download failed (${r.status})`);
   await pipeline(Readable.fromWeb(r.body), fs2.createWriteStream(file + ".part"));
   await fsp.rename(file + ".part", file);
-  return file;
+}
+async function vadModel() {
+  if (!WHISPER_VAD) return null;
+  const env = process.env.JUICE_WHISPER_VAD_MODEL;
+  if (env) return fs2.existsSync(env) ? env : null;
+  const file = path.join(WHISPER_DIR, "ggml-silero-v5.1.2.bin");
+  if (fs2.existsSync(file)) return file;
+  try {
+    await downloadTo("https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin", file);
+    return file;
+  } catch (e) {
+    console.warn("lyrics: voice-detection model unavailable, continuing without:", e.message);
+    return null;
+  }
 }
 var run1 = (bin, args, timeout) => new Promise((done) => {
   const cp = execFile(bin, args, { timeout, maxBuffer: 8e6 }, (err) => done({ err }));
@@ -20686,7 +20705,13 @@ async function recognise(id) {
       run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
       return "skip";
     }
-    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], WHISPER_TIMEOUT);
+    const base = ["-m", model, "-f", stem2 + ".wav", "-l", WHISPER_LANG, "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"];
+    const vad = await vadModel();
+    let w = await run1(WHISPER_BIN, vad ? [...base, "--vad", "--vad-model", vad] : base, WHISPER_TIMEOUT);
+    if (vad && w.err && w.err.code !== "ENOENT" && !w.err.killed) {
+      console.warn("lyrics: recognition with voice detection failed, retrying without");
+      w = await run1(WHISPER_BIN, base, WHISPER_TIMEOUT);
+    }
     if (w.err?.code === "ENOENT") {
       asrOff = true;
       console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`);

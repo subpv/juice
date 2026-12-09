@@ -230,6 +230,7 @@ const WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? 'whisper-cli';
 const WHISPER_DIR = path.join(DATA, 'whisper');
 const WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 60e3; // big models are slow on a NAS: minutes per song are normal
 const WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? '') ? process.env.JUICE_WHISPER_LANG! : 'auto'; // a fixed language (e.g. en) avoids wrong guesses on loud music
+const WHISPER_VAD = process.env.JUICE_WHISPER_VAD !== '0'; // voice detection: whisper only listens where someone sings, so instrumental parts get no invented words
 const WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 let asrOff = process.env.JUICE_TRANSCRIBE === '0';
 let asrBusy: string | null = null, asrRunning = false, asrRetry: NodeJS.Timeout | null = null;
@@ -246,11 +247,26 @@ async function whisperModel() {
   if (fs.existsSync(file)) return file;
   await fsp.mkdir(WHISPER_DIR, { recursive: true });
   console.log(`lyrics: downloading speech model "${name}" (one time)`);
-  const r = await fetch(process.env.JUICE_WHISPER_MODEL_URL ?? `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin`);
-  if (!r.ok || !r.body) throw new Error(`model download failed (${r.status})`);
+  await downloadTo(process.env.JUICE_WHISPER_MODEL_URL ?? `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin`, file);
+  return file;
+}
+
+async function downloadTo(url: string, file: string) {
+  await fsp.mkdir(WHISPER_DIR, { recursive: true });
+  const r = await fetch(url);
+  if (!r.ok || !r.body) throw new Error(`download failed (${r.status})`);
   await pipeline(Readable.fromWeb(r.body as never), fs.createWriteStream(file + '.part'));
   await fsp.rename(file + '.part', file);
-  return file;
+}
+/** Small voice-activity model (about 1 MB). null if it can't be had: recognition then simply runs without it. */
+async function vadModel(): Promise<string | null> {
+  if (!WHISPER_VAD) return null;
+  const env = process.env.JUICE_WHISPER_VAD_MODEL;
+  if (env) return fs.existsSync(env) ? env : null;
+  const file = path.join(WHISPER_DIR, 'ggml-silero-v5.1.2.bin');
+  if (fs.existsSync(file)) return file;
+  try { await downloadTo('https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin', file); return file; }
+  catch (e) { console.warn('lyrics: voice-detection model unavailable, continuing without:', (e as Error).message); return null; }
 }
 
 const run1 = (bin: string, args: string[], timeout: number) => new Promise<{ err: NodeJS.ErrnoException | null }>((done) => {
@@ -307,7 +323,13 @@ async function recognise(id: string): Promise<'done' | 'skip' | 'later'> {
   try {
     const a = await run1(process.env.JUICE_FFMPEG ?? 'ffmpeg', ['-y', '-nostats', '-hide_banner', '-i', path.join(MUSIC, r.path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', stem + '.wav'], 180e3);
     if (a.err) { if (a.err.code === 'ENOENT') { asrOff = true; console.log('lyrics: ffmpeg not found, automatic lyrics off'); return 'later'; } run('UPDATE tracks SET asrTried=1 WHERE id=?', id); return 'skip'; }
-    const w = await run1(WHISPER_BIN, ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'], WHISPER_TIMEOUT);
+    const base = ['-m', model, '-f', stem + '.wav', '-l', WHISPER_LANG, '-olrc', '-of', stem, '-t', WHISPER_THREADS, '-ml', '42', '-sow', '-mc', '0', '-np'];
+    const vad = await vadModel();
+    let w = await run1(WHISPER_BIN, vad ? [...base, '--vad', '--vad-model', vad] : base, WHISPER_TIMEOUT);
+    if (vad && w.err && w.err.code !== 'ENOENT' && !(w.err as { killed?: boolean }).killed) { // an older whisper may not know the voice-detection flags: try again plainly
+      console.warn('lyrics: recognition with voice detection failed, retrying without');
+      w = await run1(WHISPER_BIN, base, WHISPER_TIMEOUT);
+    }
     if (w.err?.code === 'ENOENT') { asrOff = true; console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`); return 'later'; }
     if ((w.err as { signal?: string } | null)?.signal === 'SIGILL') { asrOff = true; console.log('lyrics: this CPU lacks AVX2, automatic lyrics off'); return 'later'; }
     run('UPDATE tracks SET asrTried=1 WHERE id=?', id); // success or failure: never retry forever (the owner can ask again)
