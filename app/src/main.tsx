@@ -32,4 +32,7 @@ async function start() {
   render(<App />, document.getElementById('app')!);
 }
 start();
-if ((window as any).Capacitor?.getPlatform?.() === 'android') import('./auto').then((m) => m.startAuto()).catch(() => {});
+if ((window as any).Capacitor?.getPlatform?.() === 'android') {
+  import('./auto').then((m) => m.startAuto()).catch(() => {});
+  import('./cast').then((m) => m.startCast()).catch(() => {});
+}

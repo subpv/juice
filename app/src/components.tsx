@@ -10,6 +10,7 @@ import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
+import { castState, showCastPicker } from './cast';
 import { askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
@@ -341,6 +342,7 @@ export function PlayerBar() {
           <Cover src={t.cover} size={52} />
           <div class="meta"><div class="title">{t.title}{t.live && <span class="livetag">LIVE</span>}</div><div class="muted small">{credits(t)}</div></div>
           <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart on={liked.value.has(t.id)} /></button>
+          {castState.value.connected && <button class="icon castmini on" aria-label={`Casting to ${castState.value.name}`} onClick={() => showCastPicker()}><I.Cast size={20} /></button>}
         </div>
         <div class="center"><Controls /><Seek /></div>
         <div class="vol">
@@ -370,7 +372,13 @@ export function PlayerBar() {
           </div>
           <Seek />
           <Controls big />
+          {castState.value.connected && <p class="castnote small"><I.Cast size={14} /> Playing on {castState.value.name || 'your Chromecast'}</p>}
           <div class="npactions">
+            {castState.value.available && (
+              <button class={'upnext castbtn' + (castState.value.connected ? ' on' : '')} onClick={() => showCastPicker()} aria-label={castState.value.connected ? `Casting to ${castState.value.name}` : 'Cast to a Chromecast'} title="Cast">
+                <I.Cast size={20} />
+              </button>
+            )}
             <button class={'upnext lyrbtn' + (lyricsOn.value ? ' on' : '')} onClick={() => (lyricsOn.value = !lyricsOn.value)}><I.Chat size={20} /><span>Lyrics</span></button>
             <button class="upnext" onClick={() => (queueOpen.value = true)}>
             <I.Queue size={20} />

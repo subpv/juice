@@ -16,6 +16,7 @@ export interface Track {
   cover?: string;
   url: string;
   lufs?: number;
+  mime?: string;
   live?: boolean; // live version (otherwise a normal studio song)
   audiobook?: boolean; // Audiobook: remembers where you stopped, no crossfade, kept out of the music lists
   rev?: number;

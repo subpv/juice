@@ -74,3 +74,5 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 
 | POST | `/api/tracks/:id/lyrics/align` | fit saved plain lyrics to the audio (background job) → `202`; `400` no text/too long, `409` already timed, `503` off |
 | GET | `/api/tracks/:id/lyrics/align` | `{state: idle\|working\|failed, message}` |
+
+| POST | `/api/cast/token` | → `{token,expires}`: 12 h link token for Chromecasts; only valid for `GET /api/tracks/:id/stream` and `/cover` (`?token=c.…`) |
