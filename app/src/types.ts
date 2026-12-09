@@ -71,3 +71,15 @@ export const liveChoice = (t: { live?: boolean; liveKind?: string }): LiveChoice
 /** What the server stores: 0 studio, 1 live, 2 live official, 3 live crowd. */
 export const liveCode = (live?: boolean, kind?: string) => !live ? '0' : kind === 'official' ? '2' : kind === 'crowd' ? '3' : '1';
 export const LIVE_OPTIONS: [LiveChoice, string][] = [['studio', 'Normal song'], ['official', 'Live · official recording'], ['crowd', 'Live · crowd recording']];
+
+/** The yearly look-back from /api/wrapped (only filled in December). */
+export interface Wrapped {
+  available: boolean; year?: number; plays?: number; minutes?: number; songs?: number; artists?: number; daysListened?: number; streak?: number;
+  topSongs?: { id: string; n: number }[];
+  topArtists?: { name: string; n: number; trackId?: string }[];
+  topAlbums?: { name: string; n: number; artist?: string; trackId?: string }[];
+  topGenres?: { name: string; n: number; pct: number }[];
+  busiestDay?: { date: string; plays: number } | null;
+  partOfDay?: { name: string; pct: number } | null;
+  first?: { id: string; at: number } | null;
+}

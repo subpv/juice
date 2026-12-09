@@ -1,5 +1,5 @@
 import { liveCode } from './types';
-import type { Lyrics, Playlist, Track, UploadMeta } from './types';
+import type { Lyrics, Playlist, Track, UploadMeta, Wrapped } from './types';
 
 export interface Backend {
   listTracks(): Promise<Track[]>;
@@ -114,6 +114,7 @@ export class HttpBackend implements Backend {
     if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`);
   }
+  wrapped(): Promise<Wrapped> { return this.acct('/api/wrapped', 'GET'); }
   async listArtistImages(): Promise<Record<string, number>> { return this.acct('/api/artist-images', 'GET'); }
   artistImageUrl(key: string, rev: number) { return `${this.s.serverUrl}/api/artists/image?token=${encodeURIComponent(this.s.token)}&key=${encodeURIComponent(key)}&v=${rev}`; }
   async setArtistImage(key: string, file: Blob): Promise<number> {

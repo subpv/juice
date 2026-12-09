@@ -21125,6 +21125,89 @@ function newSession(name, req) {
   );
   return token;
 }
+var WRAP_TZ = process.env.JUICE_TZ || "Europe/Copenhagen";
+var wrapNow = () => process.env.JUICE_WRAPPED_NOW ? new Date(process.env.JUICE_WRAPPED_NOW) : /* @__PURE__ */ new Date();
+var wrapFmt = new Intl.DateTimeFormat("en-CA", { timeZone: WRAP_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+function zoned(d) {
+  const o = {};
+  for (const x of wrapFmt.formatToParts(d)) if (x.type !== "literal") o[x.type] = Number(x.value);
+  return { y: o.year, m: o.month, d: o.day, h: o.hour };
+}
+var wrappedYear = () => {
+  const z = zoned(wrapNow());
+  return z.m === 12 ? z.y : null;
+};
+function wrapped(user) {
+  const year = wrappedYear();
+  if (!year) return { available: false };
+  const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
+    WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
+  const bump = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
+  const songs = /* @__PURE__ */ new Map(), artists2 = /* @__PURE__ */ new Map(), albums = /* @__PURE__ */ new Map(), genres = /* @__PURE__ */ new Map();
+  const artistTracks = /* @__PURE__ */ new Map(), albumTracks = /* @__PURE__ */ new Map(), albumArtist = /* @__PURE__ */ new Map();
+  const days = /* @__PURE__ */ new Map(), parts = { morning: 0, afternoon: 0, evening: 0, night: 0 };
+  let plays = 0, seconds = 0, first = null;
+  for (const r of rows) {
+    const z = zoned(new Date(r.at));
+    if (z.y !== year) continue;
+    plays++;
+    seconds += r.duration || 0;
+    if (!first) first = { id: r.id, at: r.at };
+    const id = r.id;
+    bump(songs, id);
+    let names = [];
+    try {
+      names = JSON.parse(r.artists || "[]");
+    } catch {
+    }
+    if (!names.length) names = [r.artist];
+    for (const n of new Set(names.filter(Boolean))) {
+      bump(artists2, n);
+      const m = artistTracks.get(n) ?? artistTracks.set(n, /* @__PURE__ */ new Map()).get(n);
+      bump(m, id);
+    }
+    const al = r.album;
+    bump(albums, al);
+    albumArtist.set(al, albumArtist.get(al) ?? r.artist);
+    const am = albumTracks.get(al) ?? albumTracks.set(al, /* @__PURE__ */ new Map()).get(al);
+    bump(am, id);
+    const g = (r.genre || "").trim();
+    if (g) bump(genres, g);
+    bump(days, `${z.y}-${String(z.m).padStart(2, "0")}-${String(z.d).padStart(2, "0")}`);
+    parts[z.h >= 5 && z.h < 12 ? "morning" : z.h >= 12 && z.h < 17 ? "afternoon" : z.h >= 17 && z.h < 22 ? "evening" : "night"]++;
+  }
+  const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+  const best = (m) => m ? top(m, 1)[0]?.[0] : void 0;
+  const dayNums = [...days.keys()].sort().map((k) => {
+    const [y, mo, d] = k.split("-").map(Number);
+    return Date.UTC(y, mo - 1, d) / 864e5;
+  });
+  let streak = 0, run2 = 0;
+  dayNums.forEach((n, i) => {
+    run2 = i > 0 && n === dayNums[i - 1] + 1 ? run2 + 1 : 1;
+    streak = Math.max(streak, run2);
+  });
+  const busy = top(days, 1)[0];
+  const part = Object.entries(parts).sort((a, b) => b[1] - a[1])[0];
+  const genreTotal = [...genres.values()].reduce((a, b) => a + b, 0);
+  return {
+    available: true,
+    year,
+    plays,
+    minutes: Math.round(seconds / 60),
+    songs: songs.size,
+    artists: artists2.size,
+    daysListened: days.size,
+    streak,
+    topSongs: top(songs, 5).map(([id, n]) => ({ id, n })),
+    topArtists: top(artists2, 5).map(([name, n]) => ({ name, n, trackId: best(artistTracks.get(name)) })),
+    topAlbums: top(albums, 5).map(([name, n]) => ({ name, n, artist: albumArtist.get(name), trackId: best(albumTracks.get(name)) })),
+    topGenres: top(genres, 3).map(([name, n]) => ({ name, n, pct: Math.round(n / genreTotal * 100) })),
+    busiestDay: busy ? { date: busy[0], plays: busy[1] } : null,
+    partOfDay: plays ? { name: part[0], pct: Math.round(part[1] / plays * 100) } : null,
+    first
+  };
+}
 function authUser(req, url) {
   const h = req.headers.authorization;
   const token = h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token");
@@ -21673,10 +21756,11 @@ async function api(req, res, url) {
   if (p === "/api/lyrics/auto" && m === "GET") {
     return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + alignJobs.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
   }
+  if (p === "/api/wrapped" && m === "GET") return json(res, 200, wrapped(user));
   if (p === "/api/home" && m === "GET") {
     const recent = all("SELECT trackId, MAX(at) at FROM plays WHERE user=? GROUP BY trackId ORDER BY at DESC LIMIT 40", user).map((r) => r.trackId);
     const top = all("SELECT trackId, COUNT(*) n FROM plays WHERE user=? AND at>? GROUP BY trackId ORDER BY n DESC, MAX(at) DESC LIMIT 30", user, Date.now() - 30 * 864e5).map((r) => r.trackId);
-    return json(res, 200, { recent, top, plays: get("SELECT COUNT(*) n FROM plays WHERE user=?", user)?.n ?? 0 });
+    return json(res, 200, { recent, top, plays: get("SELECT COUNT(*) n FROM plays WHERE user=?", user)?.n ?? 0, wrapped: wrappedYear() });
   }
   if (p === "/api/tracks" && m === "GET") return json(res, 200, all("SELECT * FROM tracks ORDER BY artist, album, discNo, trackNo, title").map(trackJson));
   if (p === "/api/feedback" && m === "POST") {

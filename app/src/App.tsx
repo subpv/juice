@@ -2,6 +2,7 @@ import { h, render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
+import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
@@ -102,6 +103,7 @@ export function App() {
       h = await Cap.addListener('backButton', () => {
         const v = view.value;
         if (cancelDialog()) return;
+        if (wrappedOpen.value) { wrappedOpen.value = false; return; }
         if (editing.value) { editing.value = null; return; }
         if (lyricsEditing.value) { lyricsEditing.value = null; return; }
         if (plMenu.value) plMenu.value = null;
@@ -279,6 +281,7 @@ export function App() {
       <PlayerBar />
       <Sheet />
       {queueOpen.value && <QueuePanel />}
+      {wrappedOpen.value && <Wrapped />}
       <FeedbackSheet />
       <EditSheet />
       <LyricsEditor />

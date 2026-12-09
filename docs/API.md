@@ -19,6 +19,7 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | POST | `/api/tracks/:id/lyrics/lookup` | asks lrclib.net (only on explicit request) and saves what it finds |
 | POST | `/api/plays` | body `{trackId}`; the app reports a song after ~30 s of real listening |
 | GET | `/api/home` | → `{recent[],top[],plays}` track ids for the Home screen |
+| GET | `/api/wrapped` | the yearly look-back (plays of the current year: minutes, top songs/artists/albums/genres, busiest day, streak). `{available:false}` outside December; `/api/home` carries `wrapped: <year>\|null` |
 | POST | `/api/auth/password` | body `{current,next}`; signs out all other devices |
 | GET/DELETE | `/api/auth/sessions` | list signed-in devices / sign out all others; `DELETE /api/auth/sessions/:id` signs one out |
 | POST | `/api/upload/init` | chunked upload (big files; Cloudflare caps a request at 100 MB): body `{filename,size}` → `{id}`; then `PUT /api/upload/:id?offset=N` with raw bytes (`GET` → `{received}` to resume), then `POST /api/upload/:id/finish` with the tag fields as JSON |

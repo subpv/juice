@@ -2,6 +2,7 @@ import { computed } from '@preact/signals';
 import { Cover, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
+import { wrappedOpen } from './wrapped';
 import { home, liked, loading, player, playlists, positions, session, tracks, trackById, view } from './store';
 import type { Track } from './types';
 import { credits } from './util';
@@ -75,6 +76,13 @@ export function Home() {
       <div class="homeactions">
         <div class="grow" /><GearBtn />
       </div>
+      {home.value?.wrapped && (
+        <button class="wrapbanner" onClick={() => (wrappedOpen.value = true)}>
+          <span class="wb-year">{home.value.wrapped}</span>
+          <span class="wb-text"><b>Your Wrapped is here</b><span>See your year in music</span></span>
+          <I.Play size={22} />
+        </button>
+      )}
       {quick.length > 0 && (
         <div class="quick">
           {quick.map((q, i) => (

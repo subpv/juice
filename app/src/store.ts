@@ -83,7 +83,7 @@ async function offlineCovers() {
 addEventListener('offline', () => offlineCovers());
 addEventListener('online', () => refresh());
 
-interface HomeData { recent: string[]; top: string[]; plays: number }
+interface HomeData { recent: string[]; top: string[]; plays: number; wrapped?: number | null }
 export const home = signal<HomeData | null>(null);
 async function loadHome() {
   const s = session.value;
