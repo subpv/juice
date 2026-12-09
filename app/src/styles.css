@@ -310,7 +310,7 @@ img{-webkit-user-drag:none;user-drag:none}
 @keyframes tabin{from{translate:var(--dx,0) 0;opacity:.35}to{translate:0 0;opacity:1}}
 /* switching tabs: only the slide – no fading or staggered pop-in of the content (that read as blinking) */
 .main.tabswitch{animation:deckin .2s cubic-bezier(.2,.8,.25,1) both}
-@keyframes deckin{from{scale:.93;opacity:.55}to{scale:1;opacity:1}}
+@keyframes deckin{from{opacity:.55}to{opacity:1}}
 .main.tabswitch *{animation:none!important}
 .homehead{justify-content:flex-end;min-height:0;margin-bottom:6px}
 .card{animation-delay:calc(var(--i,0) * 35ms)}

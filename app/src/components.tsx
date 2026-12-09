@@ -93,7 +93,7 @@ const trackSwipe = (t: Track) => gesture({
 
 export function TrackList({ list, context, playlistId, trackNos }: { list: Track[]; context?: Track[]; playlistId?: string; trackNos?: boolean }) {
   // Show the first screenful immediately, then add the rest in the background: big libraries open instantly.
-  const [limit, setLimit] = useState(40);
+  const [limit, setLimit] = useState(() => Math.max(40, Math.ceil((((window as any).__scrollWant as number) || 0) / 40) + 30)); // reopening a page scrolled far down: render down to there at once
   useEffect(() => {
     if (limit >= list.length) return;
     const id = setTimeout(() => setLimit((l) => l + 150), 40);

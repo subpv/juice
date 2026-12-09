@@ -148,7 +148,18 @@ export function App() {
       const m = document.querySelector('.main') as HTMLElement | null;
       if (m && key) saved.set(key, m.scrollTop);
       key = v.name === 'collection' ? v.kind + v.key : v.name;
-      requestAnimationFrame(() => { const n = document.querySelector('.main') as HTMLElement | null; if (n) n.scrollTop = saved.get(key) ?? 0; });
+      const want = saved.get(key) ?? 0;
+      (window as any).__scrollWant = want; // lists read this so they render far enough down to reach the saved spot at once
+      // put the page back where it was: at once, and again while the content is still growing (lists, images)
+      const t0 = performance.now();
+      const put = () => {
+        const n = document.querySelector('.main') as HTMLElement | null;
+        if (!n || key === '' || saved.get(key) !== want) return;
+        if (Math.abs(n.scrollTop - want) > 1) n.scrollTop = want;
+        if (want > 0 && n.scrollHeight - n.clientHeight < want - 1 && performance.now() - t0 < 1500) requestAnimationFrame(put);
+        else (window as any).__scrollWant = 0;
+      };
+      requestAnimationFrame(put);
     });
     return sub;
   }, []);
