@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
-  addToPlaylist, artistImg, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
+  addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
   positions,
 } from './store';
 import type { Track } from './types';
@@ -10,7 +10,7 @@ import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
-import { askText } from './dialog';
+import { askConfirm, askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
@@ -68,6 +68,11 @@ export function Sheet() {
           const name = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' });
           if (name) { const p = createPlaylist(name, [t.id]); showToast(`Added to “${name}”`); view.value = { name: 'collection', kind: 'playlist', key: p.id }; }
         }}><I.Plus size={18} /> New playlist</button>
+        <button class="row-btn danger" onClick={async () => {
+          close();
+          if (!(await askConfirm({ title: 'Delete this song?', message: `“${t.title}” is removed from the server and from your playlists. This cannot be undone.`, ok: 'Delete', danger: true }))) return;
+          if (await deleteTrack(t.id)) { showToast('Deleted'); refresh(); } else showToast('Could not delete');
+        }}><I.Trash size={18} /> Delete song</button>
       </div>
     </div>
   );

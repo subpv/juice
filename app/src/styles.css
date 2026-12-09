@@ -595,3 +595,4 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 @media (prefers-reduced-motion:reduce){.w-bg i,.w-confetti i,.w-cover,.w-huge,.w-list li{animation:none}.w-confetti{display:none}}
 .w-mute{position:absolute;top:calc(26px + env(safe-area-inset-top));right:56px;color:#fff;z-index:2}
 .wrapped .w-close,.wrapped .w-mute{z-index:5}
+.row-btn.danger{color:#ff8a8a}
