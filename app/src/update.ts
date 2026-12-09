@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { session } from './store';
+import { player, session } from './store';
 
 interface UpdateInfo { version: string; url: string; notes?: string }
 export const update = signal<UpdateInfo | null>(null);
@@ -12,7 +12,28 @@ const isNewer = (a: string, b: string) => {
   return false;
 };
 
+declare const __APP_VERSION__: string;
+const isDesktopApp = () => document.documentElement.classList.contains('desktop-app');
+
+/** Windows/Fedora app: the interface comes from the server, so "update" = load the server's newer copy. */
+async function checkDesktop(manual: boolean): Promise<'newer' | 'latest' | 'error'> {
+  const s = session.value;
+  try {
+    const res = await fetch(`${s?.serverUrl ?? location.origin}/app/latest.json`, { cache: 'no-store' });
+    if (!res.ok) return 'error';
+    const latest = await res.json();
+    if (!isNewer(latest.version, __APP_VERSION__)) return 'latest';
+    if (!manual && player.playing.value) return 'newer'; // never cut the music for a background check
+    if (!manual && sessionStorage.getItem('juice.reloadedFor') === latest.version) return 'newer'; // already tried: no loop
+    sessionStorage.setItem('juice.reloadedFor', latest.version);
+    try { for (const k of await caches.keys()) if (!k.startsWith('juice-offline')) await caches.delete(k); } catch { /* no cache API */ }
+    location.reload();
+    return 'newer';
+  } catch { return 'error'; }
+}
+
 export async function checkForUpdate(manual = false): Promise<'newer' | 'latest' | 'error' | 'unsupported'> {
+  if (isDesktopApp()) return checkDesktop(manual);
   const s = session.value;
   if (!s || s.mode !== 'server' || !isAndroidApp()) return 'unsupported';
   try {

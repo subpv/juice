@@ -6,7 +6,11 @@ export const feedbackOpen = signal(false);
 declare const __APP_VERSION__: string;
 const KINDS = [['bug', '🐞 Bug'], ['idea', '💡 Idea'], ['other', '💬 Other']] as const;
 
-export const platform = () => ((window as any).Capacitor?.getPlatform?.() as string) ?? ((window as any).__TAURI_INTERNALS__ || /tauri/i.test(navigator.userAgent) || localStorage.getItem('juice.shell') === 'desktop' ? 'desktop' : 'web');
+export const platform = () => {
+  const cap = (window as any).Capacitor?.getPlatform?.() as string | undefined;
+  if (cap && cap !== 'web') return cap;
+  return (window as any).__TAURI_INTERNALS__ || /tauri/i.test(navigator.userAgent) || localStorage.getItem('juice.shell') === 'desktop' ? 'desktop' : 'web';
+};
 
 export function FeedbackSheet() {
   const [kind, setKind] = useState<string>('idea');

@@ -336,11 +336,11 @@ export function Settings() {
         <AutoLyrics />
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
-          {platform() === 'android' && (
+          {(platform() === 'android' || platform() === 'desktop') && (
             <button class="pill ghost" disabled={upd.value === '…'} onClick={async () => {
               upd.value = '…';
               const r = await checkForUpdate(true);
-              upd.value = r === 'latest' ? 'You’re up to date' : r === 'newer' ? 'Update ready — see the top of the screen' : r === 'error' ? 'Could not check' : '';
+              upd.value = r === 'latest' ? 'You’re up to date' : r === 'newer' ? (platform() === 'desktop' ? 'Updating…' : 'Update ready — see the top of the screen') : r === 'error' ? 'Could not check' : '';
               setTimeout(() => (upd.value = ''), 4000);
             }}>{upd.value === '…' ? 'Checking…' : 'Check for updates'}</button>
           )}

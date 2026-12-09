@@ -60,6 +60,12 @@ view.subscribe((v) => {
 
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
+  useEffect(() => { // desktop apps: look again whenever the window comes back, at most every 10 minutes
+    let last = Date.now();
+    const on = () => { if (document.visibilityState === 'visible' && Date.now() - last > 10 * 60e3) { last = Date.now(); checkForUpdate(); } };
+    document.addEventListener('visibilitychange', on); addEventListener('focus', on);
+    return () => { document.removeEventListener('visibilitychange', on); removeEventListener('focus', on); };
+  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
