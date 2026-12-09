@@ -19,7 +19,6 @@ import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, remo
 import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
-import { LIVE_OPTIONS } from './types';
 import type { Track } from './types';
 
 const PlayAll = ({ list, source }: { list: Track[]; source?: string }) => (
@@ -499,7 +498,8 @@ export function Upload() {
                 <input placeholder="Genre" value={it.genre ?? ''} disabled={locked} onInput={(e) => patch(it.id, { genre: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Track #" inputMode="numeric" value={it.trackNo ?? ''} disabled={locked} onInput={(e) => patch(it.id, { trackNo: parseInt((e.target as HTMLInputElement).value) || undefined })} />
               </div>
-              <label>Recording <select value={!it.live ? 'studio' : it.liveKind || 'official'} disabled={locked} onChange={(e) => { const c = (e.target as HTMLSelectElement).value; patch(it.id, { live: c !== 'studio', liveKind: c === 'crowd' ? 'crowd' : c === 'official' ? 'official' : '' }); }}>{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
+              <label class="check"><input type="checkbox" checked={!!it.live} disabled={locked} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; patch(it.id, { live: on, liveKind: on ? it.liveKind || 'official' : '' }); }} /> Live version</label>
+              {it.live && <label>Recording <select value={it.liveKind || 'official'} disabled={locked} onChange={(e) => patch(it.id, { liveKind: (e.target as HTMLSelectElement).value })}><option value="official">Official recording</option><option value="crowd">Crowd recording</option></select></label>}
                 </div>
               </div>
               <div class="small status">
