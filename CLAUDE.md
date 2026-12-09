@@ -10,7 +10,7 @@ Personal music streaming for the owner + one friend. Server on TrueNAS SCALE (`j
 - `Dockerfile` bundles server + web app. `docs/API.md`, `docs/TRUENAS.md` are the references.
 
 ## Features worth knowing
-- Home (play history in `plays` table), offline downloads (`app/src/offline.ts`, Cache Storage + blob URLs), lyrics + edit sheets (`app/src/edit.tsx`), crash reporter (`app/src/crash.ts` → feedback kind `crash`), crossfade/normalisation in `Player` (`store.ts`). Loudness is measured by ffmpeg (added to the Docker image); no ffmpeg = no normalisation, nothing else breaks.
+- Home (play history in `plays` table), offline downloads (`app/src/offline.ts`, Cache Storage + blob URLs), lyrics + edit sheets (`app/src/edit.tsx`), crash reporter (`app/src/crash.ts` → feedback kind `crash`), crossfade/normalisation in `Player` (`store.ts`; levelling = Gentle/Balanced/Full in Settings, default Balanced: only loud songs are turned down, partially). Loudness is measured by ffmpeg (added to the Docker image); no ffmpeg = no normalisation, nothing else breaks.
 - Android Auto: `JuiceBrowserService.java` (MediaBrowserService: Home/Playlists/Albums/Songs) + `AutoPlugin.java` + `app/src/auto.ts` bridge; audio stays in the WebView. Compiles, but NOT tested on a car/head unit (sideloaded apps also need Android Auto developer mode + "Unknown sources").
 - Per-playlist transition (Default or Smooth blend) is `app/src/fxui.tsx` + `Player.maybeCrossfade`. No WebAudio on purpose: an equaliser/filter/echo graph made the sound stop on Android, so keep playback on plain `<audio>` elements.
 

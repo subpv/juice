@@ -196,7 +196,11 @@ export function toggleLike(trackId: string) {
   });
 }
 
-const TARGET_LUFS = -16;
+/** How hard loud songs are turned down: "full" brings everything to -16 LUFS; the softer settings leave loud masters a bit louder than the rest. */
+export type Levelling = 'gentle' | 'balanced' | 'full';
+const LEVELS: Record<Levelling, { target: number; strength: number }> = { gentle: { target: -12, strength: 0.5 }, balanced: { target: -14, strength: 0.7 }, full: { target: -16, strength: 1 } };
+export const levelling = signal<Levelling>((localStorage.getItem('juice.levelling') as Levelling) in LEVELS ? (localStorage.getItem('juice.levelling') as Levelling) : 'balanced');
+effect(() => localStorage.setItem('juice.levelling', levelling.value));
 export async function deleteTrack(id: string) {
   const s = session.value;
   if (!s) return false;
@@ -230,7 +234,7 @@ class Player {
     this.audio.preload = 'auto';
     this.bind(this.audio);
     effect(() => {
-      this.volume.value; this.normalize.value; this.current.value;
+      this.volume.value; this.normalize.value; this.current.value; levelling.value;
       if (!this.fading && !this.ramping) this.audio.volume = this.level(this.current.value);
     });
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
@@ -243,7 +247,7 @@ class Player {
   /** Output level of a track: your volume, lowered for loud masters (loudness normalisation). The element can only be turned down, never up. */
   private level(t: Track | null | undefined) {
     let g = 1;
-    if (this.normalize.value && t?.lufs != null && isFinite(t.lufs)) g = Math.min(1, 10 ** ((TARGET_LUFS - t.lufs) / 20));
+    if (this.normalize.value && t?.lufs != null && isFinite(t.lufs)) { const L = LEVELS[levelling.value]; g = t.lufs > L.target ? 10 ** ((L.strength * (L.target - t.lufs)) / 20) : 1; }
     return Math.max(0, Math.min(1, this.volume.value * g));
   }
 

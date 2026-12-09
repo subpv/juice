@@ -14,7 +14,7 @@ import { askConfirm, askForm, askText } from './dialog';
 import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
 import { transitionFor } from './fxui';
-import { crossfadeSecs } from './store';
+import { crossfadeSecs, levelling } from './store';
 import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
@@ -353,6 +353,16 @@ export function Settings() {
           <div><span>Even out volume</span><span class="muted small">Quiets very loud songs so you don’t have to touch the volume.</span></div>
           <button class={'switch' + (player.normalize.value ? ' on' : '')} role="switch" aria-checked={player.normalize.value} aria-label="Even out volume" onClick={() => (player.normalize.value = !player.normalize.value)}><i /></button>
         </div>
+        {player.normalize.value && (
+          <div class="setcol">
+            <span>How much <span class="muted small">· loud songs stay a little louder with Gentle</span></span>
+            <div class="chips">
+              {([['gentle', 'Gentle'], ['balanced', 'Balanced'], ['full', 'Full']] as const).map(([k, label]) => (
+                <button class={'chip' + (levelling.value === k ? ' on' : '')} onClick={() => (levelling.value = k)}>{label}</button>
+              ))}
+            </div>
+          </div>
+        )}
         <div class="setcol">
           <span>Crossfade</span>
           <div class="chips">
