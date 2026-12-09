@@ -89,12 +89,12 @@ export function EditSheet() {
             <div class="two">{field('trackNo', 'Track #', { inputMode: 'numeric' })}{field('discNo', 'Disc #', { inputMode: 'numeric' })}</div>
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
             {field('producers', 'Producers', { placeholder: 'comma separated' })}
-            <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Hörspiel <span class="muted small">(remembers where you stopped)</span></label>
+            <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </> : <>
             {field('album', 'Album')}
             {field('artist', 'Artist')}
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
-            <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Hörspiel <span class="muted small">(remembers where you stopped)</span></label>
+            <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </>}
         </div>
         <div class="dlg-actions">

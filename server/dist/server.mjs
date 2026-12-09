@@ -21436,7 +21436,7 @@ Issue: ${r.issue}
   if (mm && m === "POST") {
     const t = get("SELECT audiobook,duration FROM tracks WHERE id=?", mm[1]);
     if (!t) return json(res, 404, { error: "not found" });
-    if (t.audiobook) return json(res, 400, { error: "H\xF6rspiele get no lyrics" });
+    if (t.audiobook) return json(res, 400, { error: "Audiobooks get no lyrics" });
     if (t.duration < 20 || t.duration > 900) return json(res, 400, { error: "only songs between 20 seconds and 15 minutes are recognised" });
     if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
     const cur = await findLyrics(mm[1]);

@@ -16,7 +16,7 @@ import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } fro
 
 const NAV = [
   ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
-  ['playlists', 'Playlists', I.List], ['audiobooks', 'Hörspiele', I.Wave], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
+  ['playlists', 'Playlists', I.List], ['audiobooks', 'Audiobooks', I.Wave], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
 
 const LIB = ['songs', 'albums', 'artists', 'playlists', 'audiobooks'];

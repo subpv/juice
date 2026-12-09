@@ -647,7 +647,7 @@ function editTrack(id: string, b: Record<string, any>) {
     num(b.trackNo, cur.trackNo), num(b.discNo, cur.discNo), Date.now(), id);
   if (typeof b.audiobook === 'boolean') {
     run('UPDATE tracks SET audiobook=? WHERE id=?', b.audiobook ? 1 : 0, id);
-    if (b.audiobook) { asrQueue.delete(id); run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", id); } // Hörspiele get no lyrics
+    if (b.audiobook) { asrQueue.delete(id); run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", id); } // Audiobooks get no lyrics
   }
   artistMap = null;
 }
@@ -788,7 +788,7 @@ async function api(req: Req, res: Res, url: URL) {
     if (!(last && last.trackId === trackId && Date.now() - last.at < 20e3)) run('INSERT INTO plays(user,trackId,at) VALUES(?,?,?)', user, String(trackId), Date.now());
     return json(res, 200, { ok: true });
   }
-  // Where the user stopped in a Hörspiel: one row per user and track. Near the end counts as finished and is dropped.
+  // Where the user stopped in a Audiobook: one row per user and track. Near the end counts as finished and is dropped.
   if (p === '/api/positions' && m === 'GET') {
     return json(res, 200, Object.fromEntries(all('SELECT trackId,pos,at FROM positions WHERE user=? ORDER BY at DESC', user).map((r) => [r.trackId, { pos: r.pos, at: r.at }])));
   }
@@ -904,7 +904,7 @@ async function api(req: Req, res: Res, url: URL) {
   if (mm && m === 'POST') {
     const t = get('SELECT audiobook,duration FROM tracks WHERE id=?', mm[1]);
     if (!t) return json(res, 404, { error: 'not found' });
-    if (t.audiobook) return json(res, 400, { error: 'Hörspiele get no lyrics' });
+    if (t.audiobook) return json(res, 400, { error: 'Audiobooks get no lyrics' });
     if (t.duration < 20 || t.duration > 900) return json(res, 400, { error: 'only songs between 20 seconds and 15 minutes are recognised' });
     if (asrOff) return json(res, 503, { error: 'automatic lyrics are not available on this server' });
     const cur = await findLyrics(mm[1]);

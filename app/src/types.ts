@@ -16,7 +16,7 @@ export interface Track {
   cover?: string;
   url: string;
   lufs?: number;
-  audiobook?: boolean; // Hörspiel: remembers where you stopped, no crossfade, kept out of the music lists
+  audiobook?: boolean; // Audiobook: remembers where you stopped, no crossfade, kept out of the music lists
   rev?: number;
 }
 

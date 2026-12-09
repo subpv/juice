@@ -93,7 +93,7 @@ async function loadHome() {
     if (r.ok) home.value = await r.json();
   } catch { /* offline: keep what we have */ }
 }
-/** Where the user stopped in each Hörspiel track (seconds), newest first. */
+/** Where the user stopped in each Audiobook track (seconds), newest first. */
 export const positions = signal<Record<string, { pos: number; at: number }>>({});
 async function loadPositions() {
   const s = session.value;

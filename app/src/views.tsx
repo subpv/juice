@@ -93,9 +93,9 @@ export const Albums = () => (<><LibTabs /><PageHead title="Albums" /><Grid kind=
 export const Audiobooks = () => (
   <>
     <LibTabs />
-    <PageHead title="Hörspiele" />
+    <PageHead title="Audiobooks" />
     {!hoerGroups.value.length && !loading.value
-      ? <p class="muted empty">No Hörspiele yet. Open an album, tap the pencil and tick “Hörspiel”.</p>
+      ? <p class="muted empty">No Audiobooks yet. Open an album, tap the pencil and tick “Audiobook”.</p>
       : <Grid kind="album" groups={hoerGroups.value} />}
   </>
 );
@@ -198,7 +198,7 @@ export function Collection() {
   const covers = [...new Set(list.map((t) => t.cover).filter(Boolean))] as string[];
   return (
     <>
-      <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back === 'audiobooks' ? 'Hörspiele' : back[0].toUpperCase() + back.slice(1)}</button>
+      <button class="link back" onClick={() => (view.value = { name: back } as never)}>‹ {back === 'audiobooks' ? 'Audiobooks' : back[0].toUpperCase() + back.slice(1)}</button>
       <section class="hero">
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
           {v.kind === 'playlist' && pl
