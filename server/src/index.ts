@@ -230,7 +230,7 @@ const WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? 'whisper-cli';
 const WHISPER_DIR = path.join(DATA, 'whisper');
 const WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 60e3; // big models are slow on a NAS: minutes per song are normal
 const WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? '') ? process.env.JUICE_WHISPER_LANG! : 'auto'; // a fixed language (e.g. en) avoids wrong guesses on loud music
-const WHISPER_VAD = process.env.JUICE_WHISPER_VAD !== '0'; // voice detection: whisper only listens where someone sings, so instrumental parts get no invented words
+const WHISPER_VAD = process.env.JUICE_WHISPER_VAD === '1'; // opt-in: voice detection can cut sung words and ad-libs/repeats (it did on the owner's songs), so it is off by default
 const WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 let asrOff = process.env.JUICE_TRANSCRIBE === '0';
 let asrBusy: string | null = null, asrRunning = false, asrRetry: NodeJS.Timeout | null = null;
@@ -303,7 +303,7 @@ function cleanRecognised(lrc: string): string | null {
     if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
     if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
     const n = out.length;
-    if (n >= 3 && out[n - 1].text === text && out[n - 2].text === text && out[n - 3].text === text) continue; // loop
+    if (n >= 5 && [1, 2, 3, 4, 5].every((k) => out[n - k].text === text)) continue; // endless loop (real songs repeat a line a few times, so only the 6th identical one in a row goes)
     out.push({ t: l.t, text });
   }
   const merged = mergeShortLines(out);

@@ -20581,7 +20581,7 @@ var WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? "whisper-cli";
 var WHISPER_DIR = path.join(DATA, "whisper");
 var WHISPER_TIMEOUT = (Number(process.env.JUICE_WHISPER_TIMEOUT_MIN) || 240) * 6e4;
 var WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? "") ? process.env.JUICE_WHISPER_LANG : "auto";
-var WHISPER_VAD = process.env.JUICE_WHISPER_VAD !== "0";
+var WHISPER_VAD = process.env.JUICE_WHISPER_VAD === "1";
 var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 var asrOff = process.env.JUICE_TRANSCRIBE === "0";
 var asrBusy = null;
@@ -20670,7 +20670,7 @@ function cleanRecognised(lrc) {
     if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
     if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
     const n = out.length;
-    if (n >= 3 && out[n - 1].text === text && out[n - 2].text === text && out[n - 3].text === text) continue;
+    if (n >= 5 && [1, 2, 3, 4, 5].every((k) => out[n - k].text === text)) continue;
     out.push({ t: l.t, text });
   }
   const merged = mergeShortLines(out);
