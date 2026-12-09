@@ -154,9 +154,9 @@ export function LyricsEditor() {
 
 const lyricsCache = new Map<string, Lyrics | null>();
 const loadLyrics = async (id: string) => {
-  if (lyricsCache.has(id)) return lyricsCache.get(id)!;
+  if (lyricsCache.get(id)) return lyricsCache.get(id)!;
   const l = await account().getLyrics(id).catch(() => null);
-  lyricsCache.set(id, l);
+  if (l) lyricsCache.set(id, l); // "none" is not remembered: the server may have found the words by now
   return l;
 };
 interface LrcLine { t: number; text: string }
@@ -191,12 +191,16 @@ export function LyricsPane({ t }: { t: Track }) {
         <div class="nolyrics">
           <p class="muted">No lyrics for this song yet.</p>
           <button class="pill ghost" onClick={() => (lyricsEditing.value = t)}>Add lyrics</button>
+          {!t.audiobook && <button class="link small" onClick={async () => {
+            try { await account().recogniseLyrics(t.id); showToast('Listening to the song – lyrics appear here in a few minutes'); } catch (e) { showToast((e as Error).message); }
+          }}>Recognise automatically</button>}
         </div>
       )}
       {l && lines && lines.map((ln, i) => (
         <p key={i} class={'lyl' + (i === active ? ' on' : i < active ? ' past' : '')} onClick={() => player.seek(ln.t)}>{ln.text || '♪'}</p>
       ))}
       {l && !lines && l.text.split(/\r?\n/).map((ln, i) => <p key={i} class="lyp">{ln || '\u00a0'}</p>)}
+      {l?.source === 'auto' && <p class="muted small lyauto">Recognised automatically – may contain mistakes. Edit to correct.</p>}
       {l && <button class="link small lyredit" onClick={() => (lyricsEditing.value = t)}>Edit lyrics</button>}
     </div>
   );

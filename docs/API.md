@@ -67,3 +67,7 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 - `PATCH /api/tracks` / `PATCH /api/tracks/:id` accept `audiobook: true|false` (database flag, not a file tag). Tracks then carry `audiobook: true`.
 - `GET /api/positions` → `{ trackId: { pos, at } }` for the signed-in user (where they stopped, seconds).
 - `PUT /api/positions` `{ trackId, pos }` saves the spot; under 5 s or within the last 10 s of the track it deletes the bookmark.
+
+## Automatic lyrics
+- `GET /api/lyrics/auto` → `{ enabled, waiting, working }` (background queue state).
+- `POST /api/tracks/:id/lyrics/recognize` → 202 queues recognition; 409 if the song has lyrics that are not `auto`, 400 for a Hörspiel, 503 if the server has no engine. Lyrics from it have `source: "auto"`.

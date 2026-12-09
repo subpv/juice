@@ -86,3 +86,6 @@ Add a second service next to `juice` in the Custom App YAML. It checks GHCR ever
       WATCHTOWER_LABEL_ENABLE: "true"
 ```
 and give the `juice` service `labels: ["com.centurylinklabs.watchtower.enable=true"]`.
+
+## Automatic lyrics (optional)
+The image contains whisper.cpp. After the first start the server downloads the speech model (about 470 MB) into `/data/whisper` and then listens to songs without lyrics in the background, one at a time (a few minutes per song on a NAS CPU). Set `JUICE_TRANSCRIBE=0` to turn it off, `JUICE_WHISPER_THREADS` (default 2) to use more CPU, `JUICE_WHISPER_MODEL=base` for a smaller, faster, less accurate model.

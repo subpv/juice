@@ -127,6 +127,8 @@ export class HttpBackend implements Backend {
   }
   saveLyrics(id: string, text: string) { return this.acct(`/api/tracks/${id}/lyrics`, 'PUT', { text }); }
   lookupLyrics(id: string): Promise<Lyrics> { return this.acct(`/api/tracks/${id}/lyrics/lookup`, 'POST'); }
+  recogniseLyrics(id: string): Promise<{ queued: boolean }> { return this.acct(`/api/tracks/${id}/lyrics/recognize`, 'POST'); }
+  autoLyricsStatus(): Promise<{ enabled: boolean; waiting: number; working: string | null }> { return this.acct('/api/lyrics/auto', 'GET'); }
   changePassword(current: string, next: string) { return this.acct('/api/auth/password', 'POST', { current, next }); }
   listDevices(): Promise<Device[]> { return this.acct('/api/auth/sessions', 'GET'); }
   signOutDevice(id: string) { return this.acct(`/api/auth/sessions/${id}`, 'DELETE'); }

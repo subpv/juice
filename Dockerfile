@@ -12,9 +12,18 @@ ENV APP_VERSION=$APP_VERSION
 RUN cd app && npx vite build
 RUN cd server && npm run build
 
+# speech recognition for automatic lyrics (whisper.cpp). Built portable (no -march=native) so it also runs on a different CPU than the builder's.
+FROM alpine:3.21 AS whisper
+RUN apk add --no-cache build-base cmake git
+RUN git clone --depth 1 --branch v1.7.4 https://github.com/ggerganov/whisper.cpp /w && cd /w \
+ && X86=""; if [ "$(uname -m)" = x86_64 ]; then X86="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"; fi \
+ && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF $X86 -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+ && cmake --build build -j2 --config Release --target whisper-cli
+
 FROM node:22-alpine
 ENV NODE_ENV=production JUICE_APK_DIR=/app/apk JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
 RUN apk add --no-cache ffmpeg   # loudness analysis (volume normalisation); Juice still works without it
+COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
 WORKDIR /app
 COPY --from=build /src/server/dist/server.mjs server.mjs
 COPY --from=build /src/app/dist web

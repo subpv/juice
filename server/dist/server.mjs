@@ -2126,7 +2126,7 @@ var require_sbmh = __commonJS({
 var require_multipart = __commonJS({
   "node_modules/busboy/lib/types/multipart.js"(exports, module) {
     "use strict";
-    var { Readable, Writable } = __require("stream");
+    var { Readable: Readable2, Writable } = __require("stream");
     var StreamSearch = require_sbmh();
     var {
       basename,
@@ -2282,7 +2282,7 @@ var require_multipart = __commonJS({
         return pos;
       }
     };
-    var FileStream = class extends Readable {
+    var FileStream = class extends Readable2 {
       constructor(opts, owner) {
         super(opts);
         this.truncated = false;
@@ -20161,6 +20161,9 @@ import fs2 from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import os from "node:os";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { execFile } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 
@@ -20388,6 +20391,10 @@ try {
   db.exec("ALTER TABLE tracks ADD COLUMN audiobook INTEGER DEFAULT 0");
 } catch {
 }
+try {
+  db.exec("ALTER TABLE tracks ADD COLUMN asrTried INTEGER");
+} catch {
+}
 for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
   db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`);
 } catch {
@@ -20480,6 +20487,7 @@ async function indexFile(abs, uploadedBy = null, ov = {}) {
   );
   artistMap = null;
   analyseLater(id);
+  recogniseLater(id);
   return id;
 }
 async function* walk(dir) {
@@ -20521,6 +20529,7 @@ async function rescan() {
   } finally {
     scanning = false;
     queueUnanalysed();
+    queueUnrecognised();
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get("SELECT COUNT(*) n FROM tracks").n} tracks`);
   }
 }
@@ -20568,6 +20577,136 @@ async function pumpAnalysis() {
     analysing = false;
   }
 }
+var WHISPER_BIN = process.env.JUICE_WHISPER_BIN ?? "whisper-cli";
+var WHISPER_DIR = path.join(DATA, "whisper");
+var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
+var asrOff = process.env.JUICE_TRANSCRIBE === "0";
+var asrBusy = null;
+var asrRunning = false;
+var asrRetry = null;
+var asrQueue = /* @__PURE__ */ new Set();
+var asrEligible = "asrTried IS NULL AND COALESCE(audiobook,0)=0 AND duration BETWEEN 20 AND 900 AND id NOT IN (SELECT trackId FROM lyrics)";
+function recogniseLater(id) {
+  if (!asrOff) {
+    asrQueue.add(id);
+    void pumpRecognition();
+  }
+}
+function queueUnrecognised() {
+  for (const r of all(`SELECT id FROM tracks WHERE ${asrEligible}`)) recogniseLater(r.id);
+}
+async function whisperModel() {
+  const name = process.env.JUICE_WHISPER_MODEL ?? "small";
+  if (name.endsWith(".bin")) return name;
+  const file = path.join(WHISPER_DIR, `ggml-${name}.bin`);
+  if (fs2.existsSync(file)) return file;
+  await fsp.mkdir(WHISPER_DIR, { recursive: true });
+  console.log(`lyrics: downloading speech model "${name}" (one time)`);
+  const r = await fetch(process.env.JUICE_WHISPER_MODEL_URL ?? `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${name}.bin`);
+  if (!r.ok || !r.body) throw new Error(`model download failed (${r.status})`);
+  await pipeline(Readable.fromWeb(r.body), fs2.createWriteStream(file + ".part"));
+  await fsp.rename(file + ".part", file);
+  return file;
+}
+var run1 = (bin, args, timeout) => new Promise((done) => {
+  const cp = execFile(bin, args, { timeout, maxBuffer: 8e6 }, (err) => done({ err }));
+  if (cp.pid) try {
+    os.setPriority(cp.pid, 19);
+  } catch {
+  }
+});
+function cleanRecognised(lrc) {
+  const out = [];
+  for (const raw of lrc.split(/\r?\n/)) {
+    const m = raw.match(/^\[(\d+:\d{2}(?:\.\d+)?)\]\s*(.*)$/);
+    if (!m) continue;
+    const text = m[2].replace(/\s+/g, " ").trim();
+    if (!text || /^[[(].*[\])]$/.test(text) || /^[♪♫\s.\-–]+$/.test(text)) continue;
+    if (/thanks for watching|subtitles? by|untertitel|amara\.org|www\.|https?:/i.test(text)) continue;
+    const n = out.length;
+    if (n >= 3 && out[n - 1].text === text && out[n - 2].text === text && out[n - 3].text === text) continue;
+    out.push({ t: m[1], text });
+  }
+  return out.length >= 4 ? out.map((l) => `[${l.t}] ${l.text}`).join("\n") : null;
+}
+async function recognise(id) {
+  const r = get("SELECT path,title FROM tracks WHERE id=? AND " + asrEligible, id);
+  if (!r) return "skip";
+  if (await findLyrics(id)) {
+    run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
+    return "skip";
+  }
+  let model;
+  try {
+    model = await whisperModel();
+  } catch (e) {
+    console.warn("lyrics:", e.message);
+    return "later";
+  }
+  await fsp.mkdir(WHISPER_DIR, { recursive: true });
+  const stem2 = path.join(WHISPER_DIR, `tmp-${id}`);
+  try {
+    const a = await run1(process.env.JUICE_FFMPEG ?? "ffmpeg", ["-y", "-nostats", "-hide_banner", "-i", path.join(MUSIC, r.path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", stem2 + ".wav"], 18e4);
+    if (a.err) {
+      if (a.err.code === "ENOENT") {
+        asrOff = true;
+        console.log("lyrics: ffmpeg not found, automatic lyrics off");
+        return "later";
+      }
+      run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
+      return "skip";
+    }
+    const w = await run1(WHISPER_BIN, ["-m", model, "-f", stem2 + ".wav", "-l", "auto", "-olrc", "-of", stem2, "-t", WHISPER_THREADS, "-ml", "42", "-sow", "-mc", "0", "-np"], 20 * 6e4);
+    if (w.err?.code === "ENOENT") {
+      asrOff = true;
+      console.log(`lyrics: "${WHISPER_BIN}" not found, automatic lyrics off`);
+      return "later";
+    }
+    if (w.err?.signal === "SIGILL") {
+      asrOff = true;
+      console.log("lyrics: this CPU lacks AVX2, automatic lyrics off");
+      return "later";
+    }
+    run("UPDATE tracks SET asrTried=1 WHERE id=?", id);
+    if (w.err) {
+      console.warn("lyrics: recognition failed for", r.title);
+      return "skip";
+    }
+    const text = cleanRecognised(await fsp.readFile(stem2 + ".lrc", "utf8").catch(() => ""));
+    if (!text) return "skip";
+    run("INSERT INTO lyrics(trackId,text,synced,source) SELECT ?,?,1,'auto' WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id=? AND audiobook=1) ON CONFLICT(trackId) DO NOTHING", id, text, id);
+    return "done";
+  } finally {
+    for (const e of [".wav", ".lrc"]) await fsp.rm(stem2 + e, { force: true });
+  }
+}
+async function pumpRecognition() {
+  if (asrRunning || asrOff) return;
+  asrRunning = true;
+  try {
+    while (asrQueue.size && !asrOff) {
+      const id = asrQueue.values().next().value;
+      asrQueue.delete(id);
+      asrBusy = id;
+      const res = await recognise(id).catch((e) => {
+        console.warn("lyrics:", e.message);
+        return "skip";
+      });
+      asrBusy = null;
+      if (res === "later") {
+        asrQueue.clear();
+        if (!asrOff && !asrRetry) asrRetry = setTimeout(() => {
+          asrRetry = null;
+          queueUnrecognised();
+        }, 30 * 6e4);
+        break;
+      }
+    }
+  } finally {
+    asrRunning = false;
+    asrBusy = null;
+  }
+}
 var json = (res, code, body) => {
   res.writeHead(code, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
@@ -20595,9 +20734,9 @@ function checkLogin(username, password) {
 }
 var sid = (token) => crypto.createHash("sha256").update(token).digest("hex").slice(0, 16);
 function deviceName(ua) {
-  const os = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Linux|X11/i.test(ua) ? "Linux" : /Mac/i.test(ua) ? "Mac" : "Device";
+  const os2 = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Linux|X11/i.test(ua) ? "Linux" : /Mac/i.test(ua) ? "Mac" : "Device";
   const app = /; wv\)|Juice\//i.test(ua) ? "Juice app" : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  return `${app} on ${os}`;
+  return `${app} on ${os2}`;
 }
 function newSession(name, req) {
   const token = crypto.randomBytes(32).toString("hex");
@@ -20962,7 +21101,13 @@ function editTrack(id, b) {
     Date.now(),
     id
   );
-  if (typeof b.audiobook === "boolean") run("UPDATE tracks SET audiobook=? WHERE id=?", b.audiobook ? 1 : 0, id);
+  if (typeof b.audiobook === "boolean") {
+    run("UPDATE tracks SET audiobook=? WHERE id=?", b.audiobook ? 1 : 0, id);
+    if (b.audiobook) {
+      asrQueue.delete(id);
+      run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", id);
+    }
+  }
   artistMap = null;
 }
 async function setCover(id, data) {
@@ -21115,6 +21260,9 @@ async function api(req, res, url) {
     else run("INSERT INTO positions(user,trackId,pos,at) VALUES(?,?,?,?) ON CONFLICT(user,trackId) DO UPDATE SET pos=excluded.pos,at=excluded.at", user, String(trackId), at, Date.now());
     return json(res, 200, { ok: true });
   }
+  if (p === "/api/lyrics/auto" && m === "GET") {
+    return json(res, 200, { enabled: !asrOff, waiting: asrQueue.size + (asrBusy ? 1 : 0), working: asrBusy ? get("SELECT title FROM tracks WHERE id=?", asrBusy)?.title ?? null : null });
+  }
   if (p === "/api/home" && m === "GET") {
     const recent = all("SELECT trackId, MAX(at) at FROM plays WHERE user=? GROUP BY trackId ORDER BY at DESC LIMIT 40", user).map((r) => r.trackId);
     const top = all("SELECT trackId, COUNT(*) n FROM plays WHERE user=? AND at>? GROUP BY trackId ORDER BY n DESC, MAX(at) DESC LIMIT 30", user, Date.now() - 30 * 864e5).map((r) => r.trackId);
@@ -21218,6 +21366,19 @@ Issue: ${r.issue}
     } catch {
       return json(res, 404, { error: "file missing" });
     }
+  }
+  mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/lyrics\/recognize$/);
+  if (mm && m === "POST") {
+    const t = get("SELECT audiobook FROM tracks WHERE id=?", mm[1]);
+    if (!t) return json(res, 404, { error: "not found" });
+    if (t.audiobook) return json(res, 400, { error: "H\xF6rspiele get no lyrics" });
+    if (asrOff) return json(res, 503, { error: "automatic lyrics are not available on this server" });
+    const cur = get("SELECT source FROM lyrics WHERE trackId=?", mm[1]);
+    if (cur && cur.source !== "auto") return json(res, 409, { error: "this song already has lyrics" });
+    if (cur) run("DELETE FROM lyrics WHERE trackId=?", mm[1]);
+    run("UPDATE tracks SET asrTried=NULL WHERE id=?", mm[1]);
+    recogniseLater(mm[1]);
+    return json(res, 202, { queued: true });
   }
   mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(cover|lyrics|lyrics\/lookup)$/);
   if (mm && ["PUT", "POST", "DELETE", "GET"].includes(m) && !(mm[2] === "cover" && m === "GET")) {

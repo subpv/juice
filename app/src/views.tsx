@@ -302,6 +302,12 @@ function Devices() {
     </div>
   );
 }
+function AutoLyrics() {
+  const [st, setSt] = useState<{ enabled: boolean; waiting: number; working: string | null } | null>(null);
+  useEffect(() => { let live = true; const load = () => account().autoLyricsStatus().then((x) => live && setSt(x)).catch(() => {}); load(); const t = setInterval(load, 15000); return () => { live = false; clearInterval(t); }; }, []);
+  if (!st?.enabled) return null;
+  return <div><span class="muted">Auto lyrics</span> {st.waiting ? `${st.waiting} song${st.waiting === 1 ? '' : 's'} waiting${st.working ? ` · now: ${st.working}` : ''}` : 'all songs done'}</div>;
+}
 export function Settings() {
   const s = session.value!;
   return (
@@ -312,6 +318,7 @@ export function Settings() {
         {s.user && <div><span class="muted">User</span> {s.user}</div>}
         {upd.value && upd.value !== '…' && <div class="ok">{upd.value}</div>}
         <div><span class="muted">Library</span> {songCount(tracks.value.length)} · {liked.value.size} liked</div>
+        <AutoLyrics />
         <div class="row">
           <button class="pill ghost" onClick={refresh}>Refresh library</button>
           {platform() === 'android' && (
