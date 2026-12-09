@@ -153,7 +153,7 @@ async function indexFile(abs: string, uploadedBy: string | null = null, ov: Over
   );
   artistMap = null;
   analyseLater(id);
-  recogniseLater(id);
+  if (AUTO_LYRICS) recogniseLater(id);
   return id;
 }
 
@@ -189,7 +189,7 @@ async function rescan() {
   } finally {
     scanning = false;
     queueUnanalysed();
-    queueUnrecognised();
+    if (AUTO_LYRICS) queueUnrecognised();
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get('SELECT COUNT(*) n FROM tracks')!.n} tracks`);
   }
 }
@@ -234,6 +234,9 @@ const WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?
 const WHISPER_VAD = process.env.JUICE_WHISPER_VAD === '1'; // opt-in: voice detection can cut sung words and ad-libs/repeats (it did on the owner's songs), so it is off by default
 const WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 let asrOff = process.env.JUICE_TRANSCRIBE === '0';
+// Songs without lyrics are only written out automatically when JUICE_AUTO_LYRICS=1. By default whisper is used only when asked
+// (fit pasted lyrics to the song, or the per-song / "Redo" buttons).
+const AUTO_LYRICS = process.env.JUICE_AUTO_LYRICS === '1';
 let asrBusy: string | null = null, asrRunning = false, asrRetry: NodeJS.Timeout | null = null;
 const asrQueue = new Set<string>();
 const asrRedo = new Set<string>(); // songs whose automatic text is replaced (only by a newer automatic text) once the new one is ready

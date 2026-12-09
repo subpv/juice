@@ -20770,7 +20770,7 @@ async function indexFile(abs, uploadedBy = null, ov = {}) {
   );
   artistMap = null;
   analyseLater(id);
-  recogniseLater(id);
+  if (AUTO_LYRICS) recogniseLater(id);
   return id;
 }
 async function* walk(dir) {
@@ -20812,7 +20812,7 @@ async function rescan() {
   } finally {
     scanning = false;
     queueUnanalysed();
-    queueUnrecognised();
+    if (AUTO_LYRICS) queueUnrecognised();
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get("SELECT COUNT(*) n FROM tracks").n} tracks`);
   }
 }
@@ -20867,6 +20867,7 @@ var WHISPER_LANG = /^([a-z]{2,3}|auto)$/.test(process.env.JUICE_WHISPER_LANG ?? 
 var WHISPER_VAD = process.env.JUICE_WHISPER_VAD === "1";
 var WHISPER_THREADS = String(Number(process.env.JUICE_WHISPER_THREADS) || 2);
 var asrOff = process.env.JUICE_TRANSCRIBE === "0";
+var AUTO_LYRICS = process.env.JUICE_AUTO_LYRICS === "1";
 var asrBusy = null;
 var asrRunning = false;
 var asrRetry = null;
