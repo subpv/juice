@@ -30,8 +30,8 @@ export function EditSheet() {
     setCover(null);
     if (e.kind === 'artist') return;
     setV(e.kind === 'track'
-      ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', '), hoer: t.audiobook ? '1' : '' }
-      : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', hoer: e.tracks.every((x) => x.audiobook) ? '1' : '' });
+      ? { title: t.title, artist: t.artist, feat: (t.artists ?? []).slice(1).join(', '), album: t.album, trackNo: t.trackNo?.toString() ?? '', discNo: t.discNo?.toString() ?? '', date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', producers: (t.producers ?? []).join(', '), hoer: t.audiobook ? '1' : '', live: t.live ? '1' : '' }
+      : { album: t.album, artist: t.artist, date: t.date ?? t.year?.toString() ?? '', genre: t.genre ?? '', hoer: e.tracks.every((x) => x.audiobook) ? '1' : '', live: e.tracks.every((x) => x.live) ? '1' : '' });
   }, [e]);
   if (!e) return null;
   const close = () => (editing.value = null);
@@ -50,8 +50,8 @@ export function EditSheet() {
       const ids = e.tracks.map((t) => t.id);
       if (cover) await b.setCover(ids[0], cover.blob, e.kind === 'album');
       const fields: Record<string, unknown> = e.kind === 'track'
-        ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? ''), audiobook: !!v.hoer }
-        : { album: v.album, artist: v.artist, date: v.date, genre: v.genre, audiobook: !!v.hoer };
+        ? { title: v.title, artist: v.artist, artists: [v.artist, ...list(v.feat ?? '')], album: v.album, trackNo: v.trackNo, discNo: v.discNo, date: v.date, genre: v.genre, producers: list(v.producers ?? ''), audiobook: !!v.hoer, live: !!v.live }
+        : { album: v.album, artist: v.artist, date: v.date, genre: v.genre, audiobook: !!v.hoer, live: !!v.live };
       replaceTracks(await b.editTracks(ids, fields));
       const cv = view.value;
       if (e.kind === 'album' && cv.name === 'collection' && cv.kind === 'album' && v.album.trim() && cv.key === e.tracks[0].album) view.value = { ...cv, key: v.album.trim() };
@@ -89,11 +89,13 @@ export function EditSheet() {
             <div class="two">{field('trackNo', 'Track #', { inputMode: 'numeric' })}{field('discNo', 'Disc #', { inputMode: 'numeric' })}</div>
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
             {field('producers', 'Producers', { placeholder: 'comma separated' })}
+            <label class="check"><input type="checkbox" checked={!!v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Live version <span class="muted small">(normal song if off)</span></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </> : <>
             {field('album', 'Album')}
             {field('artist', 'Artist')}
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
+            <label class="check"><input type="checkbox" checked={!!v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Live version <span class="muted small">(normal song if off)</span></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </>}
         </div>

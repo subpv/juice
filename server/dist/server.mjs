@@ -20675,6 +20675,10 @@ try {
 } catch {
 }
 try {
+  db.exec("ALTER TABLE tracks ADD COLUMN live INTEGER");
+} catch {
+}
+try {
   db.exec("ALTER TABLE tracks ADD COLUMN asrTried INTEGER");
 } catch {
 }
@@ -20768,6 +20772,7 @@ async function indexFile(abs, uploadedBy = null, ov = {}) {
     x.hasCover,
     uploadedBy
   );
+  run("UPDATE tracks SET live=? WHERE id=? AND live IS NULL", LIVE_TITLE.test(x.title) ? 1 : 0, id);
   artistMap = null;
   analyseLater(id);
   if (AUTO_LYRICS) recogniseLater(id);
@@ -20922,6 +20927,11 @@ var run1 = (bin, args, timeout) => new Promise((done) => {
   }
 });
 db.exec("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)");
+var LIVE_TITLE = /[(\[-]\s*live\b|\blive (?:at|from|in|on)\b/i;
+if (!get("SELECT v FROM kv WHERE k='live-v1'")) {
+  for (const r of all("SELECT id,title FROM tracks WHERE live IS NULL")) run("UPDATE tracks SET live=? WHERE id=?", LIVE_TITLE.test(r.title) ? 1 : 0, r.id);
+  run("INSERT INTO kv(k,v) VALUES('live-v1','1')");
+}
 if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
   for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
     const fixed = splitNotes(r.text);
@@ -21124,6 +21134,7 @@ function authUser(req, url) {
 var fails = /* @__PURE__ */ new Map();
 var clientIp = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "");
 var trackJson = (r) => ({
+  live: r.live ? true : void 0,
   id: r.id,
   title: r.title,
   artist: r.artist,
@@ -21462,6 +21473,7 @@ function editTrack(id, b) {
     Date.now(),
     id
   );
+  if (typeof b.live === "boolean") run("UPDATE tracks SET live=? WHERE id=?", b.live ? 1 : 0, id);
   if (typeof b.audiobook === "boolean") {
     run("UPDATE tracks SET audiobook=? WHERE id=?", b.audiobook ? 1 : 0, id);
     if (b.audiobook) {

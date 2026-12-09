@@ -501,3 +501,5 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 
 .lyrics.synced{padding-top:28vh;padding-bottom:28vh} /* room above the first and below the last line so every line can sit in the middle */
 .redorow{margin:14px 0 22px}
+
+.livetag{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:.06em;vertical-align:middle;color:var(--accent,#ff6a00);border:1px solid currentColor}

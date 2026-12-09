@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS positions(user TEXT, trackId TEXT, pos REAL, at INTEG
 try { db.exec('ALTER TABLE tracks ADD COLUMN sha TEXT'); } catch { /* column exists */ }
 try { db.exec('ALTER TABLE playlists ADD COLUMN transition TEXT'); } catch { /* column exists */ }
 try { db.exec('ALTER TABLE tracks ADD COLUMN audiobook INTEGER DEFAULT 0'); } catch { /* column exists */ }
+try { db.exec('ALTER TABLE tracks ADD COLUMN live INTEGER'); } catch { /* column exists */ } // NULL = not decided yet, 0 = studio, 1 = live
 try { db.exec('ALTER TABLE tracks ADD COLUMN asrTried INTEGER'); } catch { /* column exists */ }
 for (const c of ['lufs REAL', 'lufsTried INTEGER']) try { db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`); } catch { /* column exists */ }
 for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
@@ -151,6 +152,8 @@ async function indexFile(abs: string, uploadedBy: string | null = null, ov: Over
     id, rel, Math.floor(st.mtimeMs), st.size, x.title, x.artist, JSON.stringify(x.artists), JSON.stringify(x.producers), x.album,
     x.year ?? null, x.date ?? null, x.genre ?? null, x.trackNo ?? null, x.discNo ?? null, x.duration, x.hasCover, uploadedBy,
   );
+  // a song that says "(Live …)" in its title starts out as a live version; later edits by the owner win
+  run('UPDATE tracks SET live=? WHERE id=? AND live IS NULL', LIVE_TITLE.test(x.title) ? 1 : 0, id);
   artistMap = null;
   analyseLater(id);
   if (AUTO_LYRICS) recogniseLater(id);
@@ -280,6 +283,11 @@ const run1 = (bin: string, args: string[], timeout: number) => new Promise<{ err
 
 // texts recognised before notes ("♪") were handled have them inside lines: split them once (see splitNotes)
 db.exec('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)');
+const LIVE_TITLE = /[(\[-]\s*live\b|\blive (?:at|from|in|on)\b/i;
+if (!get("SELECT v FROM kv WHERE k='live-v1'")) { // one time: existing songs that already say "(Live)" in the title
+  for (const r of all('SELECT id,title FROM tracks WHERE live IS NULL')) run('UPDATE tracks SET live=? WHERE id=?', LIVE_TITLE.test(r.title as string) ? 1 : 0, r.id);
+  run("INSERT INTO kv(k,v) VALUES('live-v1','1')");
+}
 if (!get("SELECT v FROM kv WHERE k='lyrics-notes-v1'")) {
   for (const r of all("SELECT trackId,text FROM lyrics WHERE source='auto'")) {
     const fixed = splitNotes(r.text);
@@ -428,6 +436,7 @@ const fails = new Map<string, { n: number; t: number }>();
 const clientIp = (req: Req) => String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '');
 
 const trackJson = (r: Row) => ({
+  live: r.live ? true : undefined,
   id: r.id, title: r.title, artist: r.artist, artists: JSON.parse(r.artists ?? '[]'), producers: JSON.parse(r.producers ?? '[]'),
   album: r.album, year: r.year ?? undefined, date: r.date ?? undefined, genre: r.genre ?? undefined, trackNo: r.trackNo ?? undefined,
   discNo: r.discNo ?? undefined, duration: r.duration, hasCover: !!r.hasCover, uploadedBy: r.uploadedBy ?? 'library', added: r.mtime ?? 0,
@@ -662,6 +671,7 @@ function editTrack(id: string, b: Record<string, any>) {
     str(b.title, cur.title) || cur.title, artist, JSON.stringify([...new Set(arts)]), JSON.stringify(producers), str(b.album, cur.album) || cur.album,
     str(b.genre, cur.genre) || null, date, 'year' in b ? num(b.year, cur.year) : date ? parseInt(date) || cur.year : cur.year,
     num(b.trackNo, cur.trackNo), num(b.discNo, cur.discNo), Date.now(), id);
+  if (typeof b.live === 'boolean') run('UPDATE tracks SET live=? WHERE id=?', b.live ? 1 : 0, id);
   if (typeof b.audiobook === 'boolean') {
     run('UPDATE tracks SET audiobook=? WHERE id=?', b.audiobook ? 1 : 0, id);
     if (b.audiobook) { asrQueue.delete(id); run("DELETE FROM lyrics WHERE trackId=? AND source='auto'", id); } // Audiobooks get no lyrics
