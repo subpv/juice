@@ -4,7 +4,7 @@
 
 **Your own music streaming service – your files, your server, your apps.**
 
-A private, Spotify-like player for you and a friend. Upload your music once, then listen on Android, Windows, Linux and in any browser –
+A private music player for you and a friend. Upload your music once, then listen on Android, Windows, Linux and in any browser –
 with synced lyrics, offline downloads, playlists and a clean dark design.
 
 <img src="docs/screenshots/desktop-home.jpg" alt="Juice on the desktop: home screen" width="860">

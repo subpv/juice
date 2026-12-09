@@ -53,7 +53,7 @@ cover art) and sends them as overrides (`title,artist,artists(JSON),producers(JS
 parse the same tags itself (authoritative; fills anything missing, extracts embedded cover art, reads real duration) and expose
 `date`, `genre`, `discNo` on tracks.
 
-## Messy tags (YouTube rips etc.)
+## Messy tags (downloaded rips etc.)
 `app/src/clean.ts` is a pure function the server will reuse. It handles: artist tag that is really a producer credit
 (`Prod.MaxChris, Stark`), `Artist - Title` stuffed into the title, `(Prod. X x Y)` / trailing `Prod. X` in title or filename,
 `(Official Audio)`-style noise, and `(feat. X)`. Example: tags `title="Juice WRLD - Drugs And Love"`, `artist="Prod.MaxChris, Stark"`
