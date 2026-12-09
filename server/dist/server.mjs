@@ -20557,6 +20557,11 @@ var PROD = /[(\[]\s*(?:prod(?:uced)?\.?(?:\s*by)?)\s*:?\s*([^)\]]+)[)\]]/i;
 var PROD_TAIL = /\s+prod(?:uced)?\.?(?:\s*by)?\s+(.+)$/i;
 var PROD_ONLY = /^\s*prod(?:uced)?\.?(?:\s*by)?\s*:?\s*(.*)$/i;
 var NOISE = /\s*[(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric\s*video)?|audio|lyrics?|lyric\s*video|visuali[sz]er|hq|hd)\s*[)\]]/gi;
+var KNOWN_PRODUCERS = { heymax: "Max Chris", maxchris: "Max Chris", reaper: "Reaper", pompi: "Pompi" };
+var prodKey = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+var canonProducer = (n) => KNOWN_PRODUCERS[prodKey(n)] ?? n;
+var CHANNEL_TAIL = /\s+[-–—]\s+(hey\s?max|max\s?chris|reaper|pompi)\s*$/i;
+var dedupe = (l) => l.filter((x, i) => l.findIndex((y) => prodKey(y) === prodKey(x)) === i);
 var stem = (n) => n.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/_/g, " ").trim();
 var splitProducers = (s) => s.split(/\s+x\s+|\s*[,&+]\s*|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
 function splitArtists(s) {
@@ -20564,16 +20569,24 @@ function splitArtists(s) {
 }
 function stripCredits(s) {
   let producers = [];
+  const tail = s.match(CHANNEL_TAIL);
+  if (tail) {
+    producers.push(tail[1]);
+    s = s.replace(CHANNEL_TAIL, "");
+  }
   const m = s.match(PROD);
-  if (m) producers = splitProducers(m[1]);
+  if (m) producers.push(...splitProducers(m[1]));
   else {
     const t = s.match(PROD_TAIL);
     if (t) {
-      producers = splitProducers(t[1]);
+      producers.push(...splitProducers(t[1]));
       s = s.replace(PROD_TAIL, "");
     }
   }
-  return { text: s.replace(PROD, "").replace(NOISE, "").replace(/\s{2,}/g, " ").trim(), producers };
+  s = s.replace(PROD, "").replace(NOISE, "").replace(CHANNEL_TAIL, "");
+  const own = s.match(/\s+[-–—]\s+([^-–—]+?)\s*$/);
+  if (own && producers.some((x) => prodKey(x) === prodKey(own[1]))) s = s.replace(/\s+[-–—]\s+[^-–—]+?\s*$/, "");
+  return { text: s.replace(/\s{2,}/g, " ").trim(), producers: dedupe(producers.map(canonProducer)) };
 }
 function dashSplit(s) {
   const m = s.match(/^(.+?)\s+[-–—]\s+(.+)$/);
@@ -20604,7 +20617,7 @@ function cleanTags(raw) {
   if (fm) {
     for (const f of splitArtists(fm[1])) if (!artistStr.some((a) => artistKey(a) === artistKey(f))) artistStr.push(f);
   }
-  return { title: t, artist: artistStr[0] ?? "", artists: artistStr, producers, album: (raw.album ?? "").trim() };
+  return { title: t, artist: artistStr[0] ?? "", artists: artistStr, producers: dedupe(producers.map(canonProducer)), album: (raw.album ?? "").trim() };
 }
 
 // src/index.ts

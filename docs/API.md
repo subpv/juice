@@ -57,7 +57,7 @@ parse the same tags itself (authoritative; fills anything missing, extracts embe
 ## Messy tags (downloaded rips etc.)
 `app/src/clean.ts` is a pure function the server will reuse. It handles: artist tag that is really a producer credit
 (`Prod.MaxChris, Stark`), `Artist - Title` stuffed into the title, `(Prod. X x Y)` / trailing `Prod. X` in title or filename,
-`(Official Audio)`-style noise, and `(feat. X)`. Example: tags `title="Juice WRLD - Drugs And Love"`, `artist="Prod.MaxChris, Stark"`
+`(Official Audio)`-style noise, `(feat. X)`, and always-producer names (HeyMax/Max Chris, Reaper, Pompi – also as a channel name at the end: `Song - Reaper`; list in `KNOWN_PRODUCERS`). Example: tags `title="Juice WRLD - Drugs And Love"`, `artist="Prod.MaxChris, Stark"`
 → title `Drugs And Love`, artist `Juice WRLD`, producers `Max Chris, Stark`.
 
 ## Playlist transitions and artist pictures
