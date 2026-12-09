@@ -314,6 +314,11 @@ export function Settings() {
     <>
       <PageHead title="Settings" />
       <div class="panel">
+        <b>Help make Juice better</b>
+        <span class="muted small">Found a bug or have an idea? It goes straight to the developer.</span>
+        <div class="row"><button class="pill" onClick={() => (feedbackOpen.value = true)}><I.Chat size={18} /> Send feedback</button></div>
+      </div>
+      <div class="panel">
         <div><span class="muted">Server</span> {s.serverUrl}</div>
         {s.user && <div><span class="muted">User</span> {s.user}</div>}
         {upd.value && upd.value !== '…' && <div class="ok">{upd.value}</div>}
@@ -363,11 +368,6 @@ export function Settings() {
           <button class="pill ghost" onClick={() => (view.value = { name: 'dupes' })}>Find duplicate songs</button>
           <button class="pill ghost" onClick={() => (view.value = { name: 'autolyrics' })}>Lyrics recognition</button>
         </div>
-      </div>
-      <div class="panel">
-        <b>Help make Juice better</b>
-        <span class="muted small">Found a bug or have an idea? It goes straight to the developer.</span>
-        <div class="row"><button class="pill" onClick={() => (feedbackOpen.value = true)}><I.Chat size={18} /> Send feedback</button></div>
       </div>
       <p class="muted small">Juice {__APP_VERSION__} · {platform()}</p>
     </>
