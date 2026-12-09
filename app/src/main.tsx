@@ -34,5 +34,4 @@ async function start() {
 start();
 if ((window as any).Capacitor?.getPlatform?.() === 'android') {
   import('./auto').then((m) => m.startAuto()).catch(() => {});
-  import('./cast').then((m) => m.startCast()).catch(() => {});
 }

@@ -9,7 +9,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
-import android.view.KeyEvent;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -22,7 +21,6 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(InstallerPlugin.class);
         registerPlugin(AutoPlugin.class);
-        registerPlugin(CastPlugin.class);
         super.onCreate(savedInstanceState);
         // dark status + navigation bars that match the app, with light icons
         getWindow().setStatusBarColor(0xFF0E0E11);
@@ -63,12 +61,6 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() == null) return;
         WebView w = getBridge().getWebView();
         if (w != null) { w.onResume(); w.resumeTimers(); }
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent e) {
-        try { if (CastPlugin.volumeKey(e)) return true; } catch (Throwable ignored) {}
-        return super.dispatchKeyEvent(e);
     }
 
     @Override public void onPause() { super.onPause(); keepAlive(); }

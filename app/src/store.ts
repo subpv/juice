@@ -206,13 +206,6 @@ export async function deleteTrack(id: string) {
 export const crossfadeSecs = signal(Number(localStorage.getItem('juice.crossfade') ?? 0)); // 0 = off
 effect(() => localStorage.setItem('juice.crossfade', String(crossfadeSecs.value)));
 
-/** What a Chromecast bridge offers the player. */
-export interface Remote {
-  load(t: Track, position: number, autoplay: boolean): void;
-  play(): void; pause(): void; seek(s: number): void;
-}
-export interface RemoteStatus { state: 'playing' | 'paused' | 'buffering' | 'idle'; finished: boolean; position: number; duration: number }
-
 class Player {
   audio = new Audio();
   normalize = signal(localStorage.getItem('juice.normalize') !== '0');
@@ -226,12 +219,6 @@ class Player {
   volume = signal(Number(localStorage.getItem('juice.volume') ?? 0.9));
   current = computed(() => this.queue.value[this.index.value] ?? null);
   buffering = signal(false);
-  /** Set while a Chromecast (or similar) plays the music: the phone only controls it. */
-  remote: Remote | null = null;
-  remoteOn = signal(false);
-  private remoteLoaded = '';
-  private remoteSeen = false; // the Chromecast has really started the loaded song (so a stale "finished" is ignored)
-  private startAt = 0;
   private pre = new Audio();
   private preFor = '';
   private original: Track[] = [];
@@ -350,7 +337,7 @@ class Player {
   private persist() {
     const q = this.queue.value;
     if (!q.length || this.index.value < 0) return;
-    localStorage.setItem('juice.last', JSON.stringify({ ids: q.map((t) => t.id), i: this.index.value, pos: (this.remote ? this.position.value : this.audio.currentTime) || 0 }));
+    localStorage.setItem('juice.last', JSON.stringify({ ids: q.map((t) => t.id), i: this.index.value, pos: this.audio.currentTime || 0 }));
   }
   restore(byId: Map<string, Track>) {
     if (this.queue.value.length) return;
@@ -393,12 +380,6 @@ class Player {
     this.position.value = 0;
     this.listened = 0; this.lastT = 0; this.counted = '';
     const tok = ++this.loadTok;
-    if (this.remote) { // casting: hand the song to the Chromecast instead of playing it here
-      const bm = t.audiobook ? positions.value[t.id] : undefined;
-      this.remoteLoaded = t.id; this.remoteSeen = false;
-      this.remote.load(t, bm ? Math.max(0, bm.pos - 3) : 0, true);
-      return;
-    }
     const go = () => {
       if (tok !== this.loadTok) return;
       if (isDownloaded(t.id)) {
@@ -451,101 +432,41 @@ class Player {
     }, { once: true });
     setTimeout(restore, 8000); // safety: never stay silent
     const bm = t.audiobook ? positions.value[t.id] : undefined;
-    const at = this.startAt; this.startAt = 0;
-    if (at > 0) a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = at; }, { once: true });
-    else if (bm) a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = Math.max(0, bm.pos - 3); }, { once: true }); // a few seconds back to pick the thread up again
+    if (bm) a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = Math.max(0, bm.pos - 3); }, { once: true }); // a few seconds back to pick the thread up again
     a.play().catch(() => {});
   }
   private loadTok = 0;
-  /** A Chromecast was connected: move what is playing over to it. */
-  attachRemote(r: Remote) {
-    const t = this.current.value;
-    const pos = this.audio.currentTime || this.position.value;
-    const was = !this.audio.paused;
-    this.loadTok++;
-    this.audio.pause();
-    this.remote = r; this.remoteOn.value = true;
-    this.lastT = pos;
-    if (t) { this.remoteLoaded = t.id; this.remoteSeen = false; r.load(t, pos, was); this.position.value = pos; }
-  }
-  /** The Chromecast went away: carry on on the phone from where it was. */
-  async detachRemote(pos: number, wasPlaying: boolean) {
-    this.remote = null; this.remoteOn.value = false; this.remoteLoaded = '';
-    const t = this.current.value;
-    if (!t) return;
-    const a = this.audio, tok = ++this.loadTok;
-    const src = isDownloaded(t.id) ? (await localUrl(t.id)) ?? t.url : t.url;
-    if (tok !== this.loadTok) return;
-    if (wasPlaying) { this.startAt = pos; this.startPlaying(src, t, tok); return; }
-    a.src = src;
-    a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = pos; }, { once: true });
-    this.position.value = pos; this.playing.value = false;
-  }
   private lastBookmarkT = 0;
-  /** Playback state reported by the Chromecast. */
-  remoteStatus(s: RemoteStatus) {
-    if (!this.remote) return;
-    const cur = this.current.value;
-    this.playing.value = s.state === 'playing' || s.state === 'buffering';
-    this.buffering.value = s.state === 'buffering';
-    if (s.duration > 0) this.duration.value = s.duration;
-    if (s.state !== 'idle') this.remoteSeen = true;
-    if (s.state === 'idle' && !s.finished) return; // between songs
-    if (s.state === 'idle') { // song finished
-      if (cur && this.remoteLoaded === cur.id && this.remoteSeen) { this.remoteLoaded = ''; if (cur.audiobook) savePosition(cur, cur.duration); this.next(true); }
-      return;
-    }
-    this.position.value = s.position;
-    if (!cur) return;
-    if (s.state === 'playing') {
-      const dt = s.position - this.lastT;
-      this.lastT = s.position;
-      if (this.counted !== cur.id && dt > 0 && dt < 3) {
-        this.listened += dt;
-        if (this.listened >= Math.min(30, (this.duration.value || 60) * 0.6)) { this.counted = cur.id; reportPlay(cur.id); }
-      }
-      if (cur.audiobook && Date.now() - this.lastBookmarkT > 10000) { this.lastBookmarkT = Date.now(); savePosition(cur, s.position); }
-    } else this.lastT = s.position;
-    if (Date.now() - this.lastBookmarkT > 5000) this.persist();
-  }
   swap(m: Map<string, Track>) {
     this.queue.value = this.queue.value.map((t) => m.get(t.id) ?? t);
     this.original = this.original.map((t) => m.get(t.id) ?? t);
   }
-  userPause() { if (this.remote) return void this.remote.pause(); this.audio.pause(); }
+  userPause() { this.audio.pause(); }
   toggle() {
     if (!this.current.value) return;
-    if (this.remote) return void (this.playing.value ? this.remote.pause() : this.remote.play());
     if (this.audio.paused) this.audio.play().catch(() => {}); else this.userPause();
   }
   next(auto = false) {
     const q = this.queue.value;
     if (!q.length) return;
     if (auto && this.repeat.value === 'one') {
-      if (this.remote) { this.remote.seek(0); return void this.remote.play(); }
       this.audio.currentTime = 0;
       return void this.audio.play();
     }
     const n = this.index.value + 1;
     if (n < q.length) this.load(n);
     else if (this.repeat.value === 'all') this.load(0);
-    else if (this.remote) { this.remote.pause(); this.remote.seek(0); this.position.value = 0; }
     else {
       this.userPause();
       this.audio.currentTime = 0;
     }
   }
   prev() {
-    if (this.remote) {
-      if (this.position.value > 3 || this.index.value <= 0) this.seek(0); else this.load(this.index.value - 1);
-      return;
-    }
     if (this.audio.currentTime > 3) this.audio.currentTime = 0;
     else if (this.index.value > 0) this.load(this.index.value - 1);
     else this.audio.currentTime = 0;
   }
   seek(s: number) {
-    if (this.remote) { this.remote.seek(s); this.position.value = s; return; }
     this.audio.currentTime = s;
     this.position.value = s;
   }

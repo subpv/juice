@@ -423,30 +423,10 @@ function newSession(name: string, req?: Req) {
   return token;
 }
 
-// Chromecasts fetch the song themselves and cannot log in: they get a short-lived link that only opens song streams and covers.
-let castSecret = (get("SELECT v FROM kv WHERE k='cast-secret'")?.v as string | undefined) ?? '';
-if (!castSecret) { castSecret = crypto.randomBytes(32).toString('hex'); run("INSERT INTO kv(k,v) VALUES('cast-secret',?)", castSecret); }
-const castSig = (body: string) => crypto.createHmac('sha256', castSecret).update(body).digest('base64url');
-const CAST_TTL = 12 * 3600e3;
-function castToken(user: string) {
-  const body = `${Date.now() + CAST_TTL}.${Buffer.from(user).toString('base64url')}`;
-  return `c.${body}.${castSig(body)}`;
-}
-function castUser(token: string, req: Req, url: URL): string | null {
-  const [, exp, u, sig] = token.split('.');
-  if (!exp || !u || !sig || Number(exp) < Date.now()) return null;
-  const want = Buffer.from(castSig(`${exp}.${u}`)), got = Buffer.from(sig);
-  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
-  if (req.method !== 'GET' || !/^\/api\/tracks\/[0-9a-f]+\/(stream|cover)$/.test(url.pathname)) return null;
-  const name = Buffer.from(u, 'base64url').toString();
-  return USERS.has(name) || get('SELECT 1 FROM users WHERE name=?', name) ? name : null;
-}
-
 function authUser(req: Req, url: URL): string | null {
   const h = req.headers.authorization;
   const token = h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token');
   if (!token) return null;
-  if (token.startsWith('c.')) return castUser(token, req, url);
   const s = get('SELECT user,created,seen FROM sessions WHERE token=?', token);
   if (!s || Date.now() - s.created > TOKEN_TTL) return null;
   if (!s.seen || Date.now() - s.seen > 60e3) run('UPDATE sessions SET seen=?,ip=? WHERE token=?', Date.now(), clientIp(req), token);
@@ -952,7 +932,6 @@ async function api(req: Req, res: Res, url: URL) {
   if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
   if (p.startsWith('/api/upload/') && (await chunked(req, res, url, user, m))) return;
 
-  if (p === '/api/cast/token' && m === 'POST') return json(res, 200, { token: castToken(user), expires: Date.now() + CAST_TTL });
 
   let mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(stream|cover)$/);
   if (mm && m === 'GET') {

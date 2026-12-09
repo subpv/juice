@@ -21123,31 +21123,10 @@ function newSession(name, req) {
   );
   return token;
 }
-var castSecret = get("SELECT v FROM kv WHERE k='cast-secret'")?.v ?? "";
-if (!castSecret) {
-  castSecret = crypto.randomBytes(32).toString("hex");
-  run("INSERT INTO kv(k,v) VALUES('cast-secret',?)", castSecret);
-}
-var castSig = (body) => crypto.createHmac("sha256", castSecret).update(body).digest("base64url");
-var CAST_TTL = 12 * 36e5;
-function castToken(user) {
-  const body = `${Date.now() + CAST_TTL}.${Buffer.from(user).toString("base64url")}`;
-  return `c.${body}.${castSig(body)}`;
-}
-function castUser(token, req, url) {
-  const [, exp, u, sig] = token.split(".");
-  if (!exp || !u || !sig || Number(exp) < Date.now()) return null;
-  const want = Buffer.from(castSig(`${exp}.${u}`)), got = Buffer.from(sig);
-  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
-  if (req.method !== "GET" || !/^\/api\/tracks\/[0-9a-f]+\/(stream|cover)$/.test(url.pathname)) return null;
-  const name = Buffer.from(u, "base64url").toString();
-  return USERS.has(name) || get("SELECT 1 FROM users WHERE name=?", name) ? name : null;
-}
 function authUser(req, url) {
   const h = req.headers.authorization;
   const token = h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token");
   if (!token) return null;
-  if (token.startsWith("c.")) return castUser(token, req, url);
   const s = get("SELECT user,created,seen FROM sessions WHERE token=?", token);
   if (!s || Date.now() - s.created > TOKEN_TTL) return null;
   if (!s.seen || Date.now() - s.seen > 6e4) run("UPDATE sessions SET seen=?,ip=? WHERE token=?", Date.now(), clientIp(req), token);
@@ -21773,7 +21752,6 @@ Issue: ${r.issue}
   }
   if (p === "/api/upload" && m === "POST") return upload(req, res, user);
   if (p.startsWith("/api/upload/") && await chunked(req, res, url, user, m)) return;
-  if (p === "/api/cast/token" && m === "POST") return json(res, 200, { token: castToken(user), expires: Date.now() + CAST_TTL });
   let mm = p.match(/^\/api\/tracks\/([0-9a-f]+)\/(stream|cover)$/);
   if (mm && m === "GET") {
     if (mm[2] === "cover") return sendCover(req, res, mm[1]);

@@ -141,8 +141,6 @@ export class HttpBackend implements Backend {
   signOutDevice(id: string) { return this.acct(`/api/auth/sessions/${id}`, 'DELETE'); }
   signOutOthers() { return this.acct('/api/auth/sessions', 'DELETE'); }
 
-  /** Chromecasts cannot log in: they get a short-lived link that only opens songs and covers. */
-  castToken(): Promise<{ token: string; expires: number }> { return this.acct('/api/cast/token', 'POST'); }
   get serverUrl() { return this.s.serverUrl; }
 
   // <audio>/<img> cannot send headers, so media URLs carry the token in the query string.
