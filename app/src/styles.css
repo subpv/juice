@@ -497,3 +497,5 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .resume{color:var(--accent);font-weight:600}
 .lyauto{margin-top:14px!important;font-size:12px}
 .track.toolrow{grid-template-columns:44px minmax(0,1fr) auto!important}
+
+.lyrics.synced{padding-top:28vh;padding-bottom:28vh} /* room above the first and below the last line so every line can sit in the middle */

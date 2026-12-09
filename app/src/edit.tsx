@@ -185,7 +185,7 @@ export function LyricsPane({ t }: { t: Track }) {
     if (el && box.current) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
   }, [active]);
   return (
-    <div class="lyrics" ref={box}>
+    <div class={'lyrics' + (lines ? ' synced' : '')} ref={box}>
       {l === undefined && <p class="muted">Loading…</p>}
       {l === null && (
         <div class="nolyrics">
