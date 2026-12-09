@@ -34,8 +34,11 @@ type SongSort = 'title' | 'artist' | 'recent';
 const songSort = signal<SongSort>((localStorage.getItem('juice.sort') as SongSort) || 'title');
 const music = computed(() => tracks.value.filter((t) => !t.audiobook));
 const hoerspiele = computed(() => tracks.value.filter((t) => t.audiobook));
+const songKind = signal<'all' | 'normal' | 'live'>((localStorage.getItem('juice.kind') as 'all' | 'normal' | 'live') || 'all');
+const hasLive = computed(() => music.value.some((t) => t.live));
 const sortedSongs = computed(() => {
-  const by = songSort.value, l = [...music.value];
+  const by = songSort.value, kind = hasLive.value ? songKind.value : 'all';
+  const l = music.value.filter((t) => kind === 'all' || (kind === 'live') === !!t.live);
   if (by === 'recent') return l.sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
   if (by === 'artist') return l.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || byTrackNo(a, b));
   return l.sort((a, b) => collator.compare(a.title, b.title));
@@ -57,8 +60,15 @@ export function Songs() {
           ))}
         </div>
       )}
+      {hasLive.value && (
+        <div class="chips sorts" role="tablist" aria-label="Song version">
+          {([['all', 'All'], ['normal', 'Normal'], ['live', 'Live']] as const).map(([k, label]) => (
+            <button class={'chip' + (songKind.value === k ? ' on' : '')} onClick={() => { songKind.value = k; localStorage.setItem('juice.kind', k); }}>{label}</button>
+          ))}
+        </div>
+      )}
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}
-      {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value ? <TrackList list={list} /> : (
+      {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value || hasLive.value ? <TrackList list={list} /> : (
         <div class="emptystate">
           <img src="/favicon.svg" alt="" width="72" height="72" />
           <h2>Your library is empty</h2>
