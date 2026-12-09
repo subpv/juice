@@ -231,7 +231,7 @@ export function Collection() {
           )}</div>
         </div>
       </section>
-      <TrackList list={list} playlistId={pl?.id} />
+      <TrackList list={list} playlistId={pl?.id} trackNos={v.kind !== 'playlist'} />
     </>
   );
 }

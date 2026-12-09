@@ -92,7 +92,7 @@ const trackSwipe = (t: Track) => gesture({
   },
 });
 
-export function TrackList({ list, context, playlistId }: { list: Track[]; context?: Track[]; playlistId?: string }) {
+export function TrackList({ list, context, playlistId, trackNos }: { list: Track[]; context?: Track[]; playlistId?: string; trackNos?: boolean }) {
   // Show the first screenful immediately, then add the rest in the background: big libraries open instantly.
   const [limit, setLimit] = useState(40);
   useEffect(() => {
@@ -139,7 +139,7 @@ export function TrackList({ list, context, playlistId }: { list: Track[]; contex
               onPointerUp={() => { if (drag && drag.to !== drag.from) { buzz(15); movePlaylistTrack(playlistId, drag.from, drag.to); } setDrag(null); }}
               onPointerCancel={() => setDrag(null)}><I.Reorder size={18} /></button>
           )}
-          <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : i + 1}</span>
+          <span class="idx">{cur?.id === t.id && player.playing.value ? <span class="eq"><i /><i /><i /></span> : trackNos && t.trackNo ? t.trackNo : i + 1}</span>
           <Cover src={t.cover} size={44} />
           <div class="meta">
             <div class="title">{t.title}<LiveTag t={t} /></div>
