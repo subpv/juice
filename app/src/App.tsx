@@ -1,3 +1,4 @@
+import { h, render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
@@ -26,6 +27,21 @@ let lastLib = 'songs';
 const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'audiobooks', 'search', 'upload', 'settings', 'dupes', 'autolyrics'];
 const tabOf = (v: { name: string; kind?: string; key?: string }) => ORDER.indexOf(v.name === 'collection' ? collectionBack({ kind: v.kind!, key: v.key! }) : v.name);
 const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name === 'collection' ? v.kind + ':' + v.key : v.name);
+// while a page is dragged sideways, the neighbouring page is drawn next to it (instead of a black gap)
+const PEEK: Record<string, () => any> = { songs: () => h(Songs, null), albums: () => h(Albums, null), artists: () => h(Artists, null), playlists: () => h(Playlists, null), audiobooks: () => h(Audiobooks, null) };
+let peek: { el: HTMLElement; n: number; side: number; w: number } | null = null;
+const peekAt = (dx: number) => peek ? peek.side * peek.w + dx * 0.85 : 0;
+const dropPeek = () => { if (!peek) return; const el = peek.el; peek = null; render(null, el); el.remove(); };
+const showPeek = (n: number, side: number, m: HTMLElement) => {
+  if (peek && peek.n === n) return;
+  dropPeek();
+  const r = m.getBoundingClientRect(), el = document.createElement('div');
+  el.className = 'main pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
+  Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', background: 'var(--bg)', willChange: 'transform' });
+  document.body.appendChild(el);
+  render(PEEK[LIB[n]](), el);
+  peek = { el, n, side, w: r.width };
+};
 let dragX = 0; // how far the finger had already pulled the page when it was let go: the card flies on from there
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
 view.subscribe((v) => {
@@ -156,18 +172,24 @@ export function App() {
       const i = LIB.indexOf(view.value.name), m = main();
       if (s.mode !== 'x' || !m) return;
       const blocked = (dx < 0 && i >= LIB.length - 1) || (dx > 0 && i <= 0); // nothing further that way: rubber-band only
+      if (blocked) dropPeek(); else { showPeek(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1, m); if (peek) peek.el.style.transform = `translateX(${peekAt(dx)}px)`; }
       m.style.transition = 'none';
       m.style.translate = `${dx * (blocked ? 0.18 : 0.85)}px 0`;
     };
     const up = (e: PointerEvent) => {
       const st = s; s = null;
       const m = main();
-      if (!st || st.mode !== 'x' || !m) return;
+      if (!st || st.mode !== 'x' || !m) { dropPeek(); return; }
       const dx = e.clientX - st.x;
       const i = LIB.indexOf(view.value.name), n = i + (dx < 0 ? 1 : -1);
       const flick = Math.abs(dx) > 28 && Math.abs(st.v) > 0.55 && Math.sign(st.v) === Math.sign(dx); // a quick flick counts even over a short distance
-      if (!(Math.abs(dx) >= 70 || flick) || n < 0 || n >= LIB.length) { m.style.transition = 'translate .28s var(--ease)'; m.style.translate = ''; return; }
+      if (!(Math.abs(dx) >= 70 || flick) || n < 0 || n >= LIB.length) {
+        m.style.transition = 'translate .28s var(--ease)'; m.style.translate = '';
+        if (peek) { const pk = peek; peek = null; const a = pk.el.animate([{ transform: `translateX(${pk.side * pk.w + dx * 0.85}px)` }, { transform: `translateX(${pk.side * pk.w}px)` }], { duration: 280, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { render(null, pk.el); pk.el.remove(); }; }
+        return;
+      }
       buzz(8);
+      if (peek) { const pk = peek; peek = null; const a = pk.el.animate([{ transform: `translateX(${pk.side * pk.w + dx * 0.85}px)` }, { transform: 'translateX(0)' }], { duration: 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { render(null, pk.el); pk.el.remove(); }; }
       dragX = dx * 0.85;
       view.value = { name: LIB[n] } as never; // switches at once; the page that was dragged flies on as a ghost (see view.subscribe)
     };
