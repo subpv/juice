@@ -26,6 +26,7 @@ let lastLib = 'songs';
 const ORDER = ['home', 'songs', 'albums', 'artists', 'playlists', 'audiobooks', 'search', 'upload', 'settings', 'dupes', 'autolyrics'];
 const tabOf = (v: { name: string; kind?: string; key?: string }) => ORDER.indexOf(v.name === 'collection' ? collectionBack({ kind: v.kind!, key: v.key! }) : v.name);
 const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name === 'collection' ? v.kind + ':' + v.key : v.name);
+let dragX = 0; // how far the finger had already pulled the page when it was let go: the card flies on from there
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
 view.subscribe((v) => {
   const k = pageKey(v as never), idx = tabOf(v as never), coll = v.name === 'collection';
@@ -42,10 +43,18 @@ view.subscribe((v) => {
   const r = main.getBoundingClientRect();
   const g = main.cloneNode(true) as HTMLElement;
   g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
-  Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none' });
+  Object.assign(g.style, { position: 'fixed', left: r.left - dragX + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', background: 'var(--bg)', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
   document.body.appendChild(g);
   g.scrollTop = main.scrollTop;
-  const an = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 28}%) scale(.96)`, opacity: 0 }], { duration: 210, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
+  // like a card swiped away: the old page flies off sideways with a little tilt while the next one is already there and settles in
+  const from = dragX; dragX = 0;
+  const wide = innerWidth > 800; // on a big screen a tilting full-window card would be too much: a short, calm slide instead
+  const tilt = wide ? 0 : 9, far = wide ? 14 : 112;
+  const an = g.animate([
+    { transform: `translateX(${from}px) rotate(${(from / r.width) * tilt}deg)`, opacity: 1 },
+    { transform: `translateX(${-dir * far}%) rotate(${-dir * tilt}deg)`, opacity: wide ? 0 : 0.2, offset: 0.8 },
+    { transform: `translateX(${-dir * (far + 8)}%) rotate(${-dir * (tilt + 1)}deg)`, opacity: 0 },
+  ], { duration: wide ? 170 : 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' });
   an.onfinish = an.oncancel = () => g.remove();
 });
 
@@ -122,12 +131,12 @@ export function App() {
     return sub;
   }, []);
   useEffect(() => {
-    let s: { x: number; y: number; row: boolean; mode: '' | 'x' | 'n' } | null = null;
+    let s: { x: number; y: number; row: boolean; mode: '' | 'x' | 'n'; lx: number; lt: number; v: number } | null = null;
     const main = () => document.querySelector('.main') as HTMLElement | null;
     const down = (e: PointerEvent) => {
       const el = e.target as HTMLElement;
       s = e.pointerType === 'mouse' || !LIB.includes(view.value.name) || e.clientX < 28 || el.closest('input,textarea,.chips,.scrubber,.shelf-row,.sheet,.queue,.nowplaying,.dlg,.dlg-scrim,.scrim')
-        ? null : { x: e.clientX, y: e.clientY, row: !!el.closest('.track'), mode: '' };
+        ? null : { x: e.clientX, y: e.clientY, row: !!el.closest('.track'), mode: '', lx: e.clientX, lt: e.timeStamp, v: 0 };
     };
     const move = (e: PointerEvent) => {
       if (!s || s.mode === 'n') return;
@@ -136,6 +145,8 @@ export function App() {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
         s.mode = Math.abs(dx) > Math.abs(dy) * 1.6 && !(s.row && dx > 0) ? 'x' : 'n';
       }
+      const dt = e.timeStamp - s.lt;
+      if (dt > 0) { s.v = 0.6 * s.v + 0.4 * ((e.clientX - s.lx) / dt); s.lx = e.clientX; s.lt = e.timeStamp; } // px per ms, smoothed
       const i = LIB.indexOf(view.value.name), m = main();
       if (s.mode !== 'x' || !m) return;
       const blocked = (dx < 0 && i >= LIB.length - 1) || (dx > 0 && i <= 0); // nothing further that way: rubber-band only
@@ -148,11 +159,11 @@ export function App() {
       if (!st || st.mode !== 'x' || !m) return;
       const dx = e.clientX - st.x;
       const i = LIB.indexOf(view.value.name), n = i + (dx < 0 ? 1 : -1);
-      if (Math.abs(dx) < 70 || n < 0 || n >= LIB.length) { m.style.transition = 'translate .28s var(--ease)'; m.style.translate = ''; return; }
+      const flick = Math.abs(dx) > 28 && Math.abs(st.v) > 0.55 && Math.sign(st.v) === Math.sign(dx); // a quick flick counts even over a short distance
+      if (!(Math.abs(dx) >= 70 || flick) || n < 0 || n >= LIB.length) { m.style.transition = 'translate .28s var(--ease)'; m.style.translate = ''; return; }
       buzz(8);
-      m.style.transition = 'translate .16s cubic-bezier(.4,0,1,1)';
-      m.style.translate = `${dx < 0 ? -1 : 1}00% 0`.replace('00%', '00%');
-      setTimeout(() => { view.value = { name: LIB[n] } as never; }, 150);
+      dragX = dx * 0.85;
+      view.value = { name: LIB[n] } as never; // switches at once; the page that was dragged flies on as a ghost (see view.subscribe)
     };
     addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
     return () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
