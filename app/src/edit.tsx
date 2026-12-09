@@ -90,13 +90,13 @@ export function EditSheet() {
             <div class="two">{field('trackNo', 'Track #', { inputMode: 'numeric' })}{field('discNo', 'Disc #', { inputMode: 'numeric' })}</div>
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
             {field('producers', 'Producers', { placeholder: 'comma separated' })}
-            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
+            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{v.live === 'live' && <option value="live">Live · pick official or crowd</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </> : <>
             {field('album', 'Album')}
             {field('artist', 'Artist')}
             <div class="two">{field('date', 'Release date', { placeholder: 'YYYY-MM-DD' })}{field('genre', 'Genre')}</div>
-            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
+            <label>Recording <select value={v.live} onChange={(ev) => setV({ ...v, live: (ev.target as HTMLSelectElement).value })}>{v.live === 'mixed' && <option value="mixed">Mixed (leave as is)</option>}{v.live === 'live' && <option value="live">Live · pick official or crowd</option>}{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
             <label class="check"><input type="checkbox" checked={!!v.hoer} onChange={(ev) => setV({ ...v, hoer: (ev.target as HTMLInputElement).checked ? '1' : '' })} /> Audiobook <span class="muted small">(remembers where you stopped)</span></label>
           </>}
         </div>

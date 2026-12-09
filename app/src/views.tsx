@@ -446,7 +446,7 @@ export function Upload() {
       patch(it.id, {
         reading: false, title: t.title, artist: canonical(artist) ?? artist, artists: t.artists, producers: t.producers,
         album: t.album, year: t.year, date: t.date, genre: t.genre, trackNo: t.trackNo, discNo: t.discNo, cover: t.cover,
-        live: /[(\[-]\s*live\b|\blive (?:at|from|in|on)\b|festival/i.test(`${t.title} ${it.file.name}`),
+        ...(/[(\[-]\s*live\b|\blive (?:at|from|in|on)\b|festival/i.test(`${t.title} ${it.file.name}`) ? { live: true, liveKind: 'official' } : { live: false }),
       });
     });
   };
@@ -499,7 +499,7 @@ export function Upload() {
                 <input placeholder="Genre" value={it.genre ?? ''} disabled={locked} onInput={(e) => patch(it.id, { genre: (e.target as HTMLInputElement).value })} />
                 <input placeholder="Track #" inputMode="numeric" value={it.trackNo ?? ''} disabled={locked} onInput={(e) => patch(it.id, { trackNo: parseInt((e.target as HTMLInputElement).value) || undefined })} />
               </div>
-              <label>Recording <select value={!it.live ? 'studio' : it.liveKind || 'live'} disabled={locked} onChange={(e) => { const c = (e.target as HTMLSelectElement).value; patch(it.id, { live: c !== 'studio', liveKind: c === 'official' || c === 'crowd' ? c : '' }); }}>{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
+              <label>Recording <select value={!it.live ? 'studio' : it.liveKind || 'official'} disabled={locked} onChange={(e) => { const c = (e.target as HTMLSelectElement).value; patch(it.id, { live: c !== 'studio', liveKind: c === 'crowd' ? 'crowd' : c === 'official' ? 'official' : '' }); }}>{LIVE_OPTIONS.map(([k, n]) => <option value={k}>{n}</option>)}</select></label>
                 </div>
               </div>
               <div class="small status">

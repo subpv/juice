@@ -70,4 +70,4 @@ export type LiveChoice = 'studio' | 'live' | 'official' | 'crowd';
 export const liveChoice = (t: { live?: boolean; liveKind?: string }): LiveChoice => !t.live ? 'studio' : t.liveKind === 'official' ? 'official' : t.liveKind === 'crowd' ? 'crowd' : 'live';
 /** What the server stores: 0 studio, 1 live, 2 live official, 3 live crowd. */
 export const liveCode = (live?: boolean, kind?: string) => !live ? '0' : kind === 'official' ? '2' : kind === 'crowd' ? '3' : '1';
-export const LIVE_OPTIONS: [LiveChoice, string][] = [['studio', 'Studio (normal song)'], ['live', 'Live'], ['official', 'Live · official recording'], ['crowd', 'Live · crowd recording']];
+export const LIVE_OPTIONS: [LiveChoice, string][] = [['studio', 'Normal song'], ['official', 'Live · official recording'], ['crowd', 'Live · crowd recording']];
