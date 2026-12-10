@@ -50,7 +50,7 @@ const peekAt = (dx: number) => peek ? peek.side * peek.w + dx * 0.85 : 0;
 const makeGhost = (main: HTMLElement) => {
   const r = main.getBoundingClientRect();
   const g = main.cloneNode(true) as HTMLElement;
-  g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
+  g.className = 'main pageghost' + (main.classList.contains('lib') ? ' lib' : ''); g.setAttribute('aria-hidden', 'true'); // keep 'lib': without it the picture's header and spacing differ from the page (it jumped/grew)
   Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
   document.body.appendChild(g);
   g.scrollTop = main.scrollTop;
@@ -172,7 +172,8 @@ export function App() {
     let y0 = 0, pulling = false, armed = false;
     const main = () => document.querySelector('.main') as HTMLElement | null;
     const ind = () => document.querySelector('.ptr') as HTMLElement | null;
-    const start = (e: TouchEvent) => { const m = main(); pulling = !!m && m.scrollTop <= 0 && !loading.value; y0 = e.touches[0].clientY; armed = false; };
+    const start = (e: TouchEvent) => { const m = main(); pulling = !!m && m.scrollTop <= 0 && !loading.value && !LIB.includes(view.value.name); // library tabs: no pull-to-refresh (loaded at start; Settings → Refresh library)
+      y0 = e.touches[0].clientY; armed = false; };
     const move = (e: TouchEvent) => {
       if (!pulling) return;
       const dy = e.touches[0].clientY - y0, i = ind();

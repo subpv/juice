@@ -201,7 +201,7 @@ img{-webkit-user-drag:none;user-drag:none}
 .main,.sheet{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .track,.card,.row-btn,.nav button,.chip{transition:transform .12s var(--ease),background .15s}
 .track:active,.row-btn:active{background:var(--hover);transform:scale(.985)}
-.card:active{transform:scale(.96)}
+.card:active{transform:scale(.96);transition-delay:.12s} /* the press shrink waits a moment: a sideways swipe starts before it, so the page picture doesn't pop back to full size */
 .icon:active{transform:scale(.88)}
 @media (hover:none){
   .card:hover{transform:none;box-shadow:none;background:none}
