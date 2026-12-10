@@ -10,6 +10,8 @@ import { credits } from './util';
 export const wrappedOpen = signal(false);
 
 const num = (n: number) => n.toLocaleString();
+/** Listening time in hours (minutes only while it is still under an hour). */
+const listenTime = (min: number) => min >= 60 ? { n: Math.round(min / 60), unit: Math.round(min / 60) === 1 ? 'hour' : 'hours' } : { n: Math.round(min), unit: Math.round(min) === 1 ? 'minute' : 'minutes' };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** A number that counts up to its value. */
 function Count({ to }: { to: number }) {
@@ -84,7 +86,7 @@ export function Wrapped() {
       const days = (d.minutes ?? 0) / 1440;
       slides.push({ cls: 'w1', body: <>
         <p class="w-sub">This year you listened for</p>
-        <div class="w-huge"><Count to={d.minutes ?? 0} /></div><div class="w-title">minutes</div>
+        <div class="w-huge"><Count to={listenTime(d.minutes ?? 0).n} /></div><div class="w-title">{listenTime(d.minutes ?? 0).unit}</div>
         {days >= 1 && <p class="w-sub">That is about {days >= 10 ? Math.round(days) : days.toFixed(1)} days of non-stop music.</p>}
         <p class="w-fine">{num(plays)} plays · {num(d.songs ?? 0)} different songs · {num(d.artists ?? 0)} artists</p>
       </> });
@@ -135,7 +137,7 @@ export function Wrapped() {
         <Confetti />
         <div class="w-kicker">Juice Wrapped {year}</div>
         <div class="w-sum">
-          <div class="w-sumrow"><b>{num(d.minutes ?? 0)}</b><span>minutes</span></div>
+          <div class="w-sumrow"><b>{num(listenTime(d.minutes ?? 0).n)}</b><span>{listenTime(d.minutes ?? 0).unit}</span></div>
           {songs.length > 0 && <div><span class="w-label">Top songs</span>{songs.slice(0, 3).map((s, k) => <p key={s.t.id}>{k + 1}. {s.t.title}</p>)}</div>}
           {arts.length > 0 && <div><span class="w-label">Top artists</span>{arts.slice(0, 3).map((a, k) => <p key={a.name}>{k + 1}. {a.name}</p>)}</div>}
         </div>
