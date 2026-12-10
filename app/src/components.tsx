@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
+import { createContext, type ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
@@ -8,7 +8,7 @@ import {
 import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
 import { askForm, askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
@@ -164,8 +164,11 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
   );
 }
 
+// a page that slides in next to the current one keeps showing the tab that was active when it started (no fading, it switches once the page has arrived)
+export const LibCur = createContext<string | null>(null);
 export const LibTabs = () => {
-  const cur = view.value.name;
+  const frozen = useContext(LibCur);
+  const cur = frozen ?? view.value.name;
   return (
     <div class="libseg" role="tablist" aria-label="Library">
       {([['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['audiobooks', 'Audiobooks']] as const).map(([n, label]) => (

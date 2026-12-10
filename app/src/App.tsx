@@ -1,6 +1,6 @@
 import { h, render } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
+import { LibCur, PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
@@ -41,7 +41,7 @@ const showPeek = (n: number, side: number, m: HTMLElement) => {
   el.className = 'main pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', background: 'var(--bg)', willChange: 'transform' });
   document.body.appendChild(el);
-  render(PEEK[LIB[n]](), el);
+  render(h(LibCur.Provider, { value: view.value.name }, PEEK[LIB[n]]()), el);
   peek = { el, n, side, w: r.width };
 };
 let rigid = false; // a swipe was let go with the neighbour page dragged in: the old page then leaves exactly as fast as that one arrives (no gaps, no wobble)
