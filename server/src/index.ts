@@ -177,6 +177,13 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
+/** A song is gone: drop everything the server kept about it (lyrics, audiobook bookmarks, saved cover). Play history stays for Wrapped. */
+function forgetTrack(id: string) {
+  run('DELETE FROM tracks WHERE id=?', id);
+  run('DELETE FROM lyrics WHERE trackId=?', id);
+  run('DELETE FROM positions WHERE trackId=?', id);
+  for (const e of ['.jpg', '.png']) fs.rmSync(path.join(DATA, 'covers', id + e), { force: true });
+}
 let scanning: Promise<{ added: number; removed: number }> | null = null;
 /** Look through the music folder. A second call while one runs waits for that one instead of starting another. */
 function rescan() {
@@ -197,7 +204,7 @@ async function scanOnce() {
       try { await indexFile(abs); added++; } catch (e) { console.warn('skip', rel, (e as Error).message); }
     }
     for (const r of all('SELECT id,path FROM tracks'))
-      if (!seen.has(r.path)) { run('DELETE FROM tracks WHERE id=?', r.id); removed++; }
+      if (!seen.has(r.path)) { forgetTrack(r.id as string); removed++; }
     artistMap = null;
   } finally {
     queueUnanalysed();
@@ -1199,8 +1206,10 @@ async function api(req: Req, res: Res, url: URL) {
   if (mm && m === 'DELETE') {
     const r = get('SELECT path FROM tracks WHERE id=?', mm[1]);
     if (!r) return json(res, 404, { error: 'not found' });
-    await fsp.rm(path.join(MUSIC, r.path), { force: true });
-    run('DELETE FROM tracks WHERE id=?', mm[1]);
+    const abs = path.join(MUSIC, r.path), base = abs.slice(0, abs.length - path.extname(abs).length);
+    await fsp.rm(abs, { force: true });
+    for (const e of ['.lrc', '.txt']) await fsp.rm(base + e, { force: true }); // lyrics files next to the song
+    forgetTrack(mm[1]);
     artistMap = null;
     return json(res, 200, { ok: true });
   }

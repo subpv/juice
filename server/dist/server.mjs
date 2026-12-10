@@ -20806,6 +20806,12 @@ async function* walk(dir) {
     else if (AUDIO.has(path.extname(e.name).toLowerCase())) yield p;
   }
 }
+function forgetTrack(id) {
+  run("DELETE FROM tracks WHERE id=?", id);
+  run("DELETE FROM lyrics WHERE trackId=?", id);
+  run("DELETE FROM positions WHERE trackId=?", id);
+  for (const e of [".jpg", ".png"]) fs2.rmSync(path.join(DATA, "covers", id + e), { force: true });
+}
 var scanning = null;
 function rescan() {
   return scanning ??= scanOnce().finally(() => {
@@ -20833,7 +20839,7 @@ async function scanOnce() {
     }
     for (const r of all("SELECT id,path FROM tracks"))
       if (!seen.has(r.path)) {
-        run("DELETE FROM tracks WHERE id=?", r.id);
+        forgetTrack(r.id);
         removed++;
       }
     artistMap = null;
@@ -22087,8 +22093,10 @@ Issue: ${r.issue}
   if (mm && m === "DELETE") {
     const r = get("SELECT path FROM tracks WHERE id=?", mm[1]);
     if (!r) return json(res, 404, { error: "not found" });
-    await fsp.rm(path.join(MUSIC, r.path), { force: true });
-    run("DELETE FROM tracks WHERE id=?", mm[1]);
+    const abs = path.join(MUSIC, r.path), base = abs.slice(0, abs.length - path.extname(abs).length);
+    await fsp.rm(abs, { force: true });
+    for (const e of [".lrc", ".txt"]) await fsp.rm(base + e, { force: true });
+    forgetTrack(mm[1]);
     artistMap = null;
     return json(res, 200, { ok: true });
   }
