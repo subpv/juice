@@ -43,6 +43,7 @@ const showPeek = (n: number, side: number, m: HTMLElement) => {
   render(PEEK[LIB[n]](), el);
   peek = { el, n, side, w: r.width };
 };
+let rigid = false; // a swipe was let go with the neighbour page dragged in: the old page then leaves exactly as fast as that one arrives (no gaps, no wobble)
 let dragX = 0; // how far the finger had already pulled the page when it was let go: the card flies on from there
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
 view.subscribe((v) => {
@@ -67,7 +68,11 @@ view.subscribe((v) => {
   const from = dragX; dragX = 0;
   const wide = innerWidth > 800; // on a big screen a tilting full-window card would be too much: a short, calm slide instead
   const tilt = 0, far = wide ? 14 : 112;
-  const an = g.animate([
+  const stick = rigid; rigid = false;
+  const an = g.animate(stick ? [
+    { transform: `translateX(${from}px)` },
+    { transform: `translateX(${-dir * 100}%)` },
+  ] : [
     { transform: `translateX(${from}px) rotate(${(from / r.width) * tilt}deg)`, opacity: 1 },
     { transform: `translateX(${-dir * far}%) rotate(${-dir * tilt}deg)`, opacity: wide ? 0 : 0.2, offset: 0.8 },
     { transform: `translateX(${-dir * (far + 8)}%) rotate(0deg)`, opacity: 0 },
@@ -202,8 +207,9 @@ export function App() {
         return;
       }
       buzz(8);
+      const hadPeek = !!peek;
       if (peek) { const pk = peek; peek = null; const a = pk.el.animate([{ transform: `translateX(${pk.side * pk.w + dx * 0.85}px)` }, { transform: 'translateX(0)' }], { duration: 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { render(null, pk.el); pk.el.remove(); }; }
-      dragX = dx * 0.85;
+      dragX = dx * 0.85; rigid = !!hadPeek;
       view.value = { name: LIB[n] } as never; // switches at once; the page that was dragged flies on as a ghost (see view.subscribe)
     };
     addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
