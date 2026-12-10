@@ -309,7 +309,8 @@ img{-webkit-user-drag:none;user-drag:none}
 .main{animation:tabin .3s var(--ease) both}
 @keyframes tabin{from{translate:var(--dx,0) 0;opacity:.35}to{translate:0 0;opacity:1}}
 /* switching tabs: only the slide – no fading or staggered pop-in of the content (that read as blinking) */
-.main.tabswitch{animation:deckin .2s cubic-bezier(.2,.8,.25,1) both}
+.main.tabswitch{animation:none}
+.main.tabswitch>:not(.libseg){animation:deckin .2s cubic-bezier(.2,.8,.25,1) both!important}
 @keyframes deckin{from{opacity:.55}to{opacity:1}}
 .main.tabswitch *,.pageghost *{animation:none!important}
 .homehead{justify-content:flex-end;min-height:0;margin-bottom:6px}
