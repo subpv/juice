@@ -279,7 +279,7 @@ class Player {
       const dt = a.currentTime - this.lastT;
       this.lastT = a.currentTime;
       const cur = this.current.value;
-      if (cur && this.counted !== cur.id && dt > 0 && dt < 1.5 && !a.paused) {
+      if (cur && this.counted !== cur.id && dt > 0 && dt < 1.5 && !a.paused && this.volume.value > 0 && !a.muted) { // volume 0 = not listening: doesn't count
         this.listened += dt;
         if (this.listened >= Math.min(30, (a.duration || 60) * 0.6)) { this.counted = cur.id; reportPlay(cur.id); }
       }
