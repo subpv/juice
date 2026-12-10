@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { createContext, type ComponentChildren } from 'preact';
+import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
@@ -8,7 +8,7 @@ import {
 import type { Track } from './types';
 import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
 import { askForm, askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
@@ -164,12 +164,10 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
   );
 }
 
-// a page that slides in next to the current one keeps showing the tab that was active when it started (no fading, it switches once the page has arrived)
-export const LibCur = createContext<string | null>(null);
 export const holdTab = signal<string | null>(null); // after a swipe: the old tab stays lit until the new page has slid in
+/** The library tab bar. There is only one: the app draws it above the pages (it is not part of a page), so it never slides or gets rebuilt. */
 export const LibTabs = () => {
-  const frozen = useContext(LibCur);
-  const cur = frozen ?? view.value.name;
+  const cur = holdTab.value ?? view.value.name;
   return (
     <div class="libseg" role="tablist" aria-label="Library">
       {([['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['audiobooks', 'Audiobooks']] as const).map(([n, label]) => (

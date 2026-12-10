@@ -1,8 +1,8 @@
-import { Cover, LibTabs, PageHead, PlaylistCover, TrackList, playlistCovers, orderEditing } from './components';
+import { Cover, PageHead, PlaylistCover, TrackList, playlistCovers, orderEditing } from './components';
 import { buzz, dismissDown } from './gestures';
 import * as I from './icons';
 import {
-  createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
+  createPlaylist, deletePlaylist, rescanLibrary, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout, account, artistImg,
 } from './store';
 import { DEFAULT_SERVER, authConfig, login, register, ssoStartUrl, type AuthConfig, type Device } from './api';
@@ -51,7 +51,6 @@ export function Songs() {
   const list = sortedSongs.value;
   return (
     <>
-      <LibTabs />
       <PageHead title="Songs"><PlayAll list={list} /></PageHead>
       {list.length > 1 && (
         <div class="chips sorts" role="tablist" aria-label="Sort songs">
@@ -99,10 +98,9 @@ function Grid({ groups, kind }: { groups: [string, Track[]][]; kind: 'album' | '
     </div>
   );
 }
-export const Albums = () => (<><LibTabs /><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
+export const Albums = () => (<><PageHead title="Albums" /><Grid kind="album" groups={albumGroups.value} /></>);
 export const Audiobooks = () => (
   <>
-    <LibTabs />
     <PageHead title="Audiobooks" />
     {!hoerGroups.value.length && !loading.value
       ? <p class="muted empty">No Audiobooks yet. Open an album, tap the pencil and tick “Audiobook”.</p>
@@ -116,7 +114,6 @@ export function Artists() {
   const list = artistList.value;
   return (
     <>
-      <LibTabs />
       <PageHead title="Artists" />
       {!list.length ? <p class="muted empty">Nothing here yet.</p> : (
         <div class="grid">
@@ -166,7 +163,6 @@ export function Playlists() {
   return (
     <>
       <PlaylistMenu />
-      <LibTabs />
       <PageHead title="Playlists">
         <button class="pill" onClick={async () => { const n = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' }); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
       </PageHead>
@@ -335,7 +331,7 @@ export function Settings() {
         <div><span class="muted">Library</span> {songCount(tracks.value.length)} · {liked.value.size} liked</div>
         <AutoLyrics />
         <div class="row">
-          <button class="pill ghost" onClick={refresh}>Refresh library</button>
+          <button class="pill ghost" onClick={rescanLibrary}>Refresh library</button>
           {(platform() === 'android' || platform() === 'desktop') && (
             <button class="pill ghost" disabled={upd.value === '…'} onClick={async () => {
               upd.value = '…';

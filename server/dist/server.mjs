@@ -20806,10 +20806,13 @@ async function* walk(dir) {
     else if (AUDIO.has(path.extname(e.name).toLowerCase())) yield p;
   }
 }
-var scanning = false;
-async function rescan() {
-  if (scanning) return;
-  scanning = true;
+var scanning = null;
+function rescan() {
+  return scanning ??= scanOnce().finally(() => {
+    scanning = null;
+  });
+}
+async function scanOnce() {
   const t0 = Date.now();
   let added = 0, removed = 0;
   try {
@@ -20835,13 +20838,13 @@ async function rescan() {
       }
     artistMap = null;
   } finally {
-    scanning = false;
     queueUnanalysed();
     if (AUTO_LYRICS) queueUnrecognised();
     inheritAlbumCover().catch(() => {
     });
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get("SELECT COUNT(*) n FROM tracks").n} tracks`);
   }
+  return { added, removed };
 }
 var analyseQueue = /* @__PURE__ */ new Set();
 var analysing = false;
@@ -21123,6 +21126,7 @@ function checkLogin(username, password) {
     crypto.scryptSync(password, "x".repeat(32), 32);
     return false;
   }
+  if (!/^[0-9a-f]{64}$/.test(String(u.hash))) return false;
   return crypto.timingSafeEqual(Buffer.from(u.hash, "hex"), crypto.scryptSync(password, u.salt, 32));
 }
 var sid = (token) => crypto.createHash("sha256").update(token).digest("hex").slice(0, 16);
@@ -21650,6 +21654,7 @@ async function inheritAlbumCover(id) {
   const donors = all("SELECT id,album,artist,artists FROM tracks WHERE hasCover=1 AND edited>1");
   for (const me of bare) {
     const mine = artistSet(me), key = albumKey(me.album);
+    if (!key || key === "singles") continue;
     const sib = donors.find((d) => albumKey(d.album) === key && [...artistSet(d)].some((a) => mine.has(a)));
     if (!sib) continue;
     const f = [".jpg", ".png"].map((e) => path.join(DATA, "covers", sib.id + e)).find((x) => fs2.existsSync(x));
@@ -21981,8 +21986,8 @@ Issue: ${r.issue}
     return json(res, 200, all(`SELECT * FROM tracks WHERE id IN (${ids.map(() => "?").join(",") || "''"})`, ...ids).map(trackJson));
   }
   if (p === "/api/rescan" && m === "POST") {
-    rescan();
-    return json(res, 202, { started: true });
+    const r = await Promise.race([rescan(), new Promise((ok) => setTimeout(() => ok(null), 6e4))]);
+    return json(res, r ? 200 : 202, r ? { done: true, ...r } : { started: true });
   }
   if (p === "/api/upload" && m === "POST") return upload(req, res, user);
   if (p.startsWith("/api/upload/") && await chunked(req, res, url, user, m)) return;

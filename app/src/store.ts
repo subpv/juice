@@ -201,10 +201,27 @@ export type Levelling = 'gentle' | 'balanced' | 'full';
 const LEVELS: Record<Levelling, { target: number; strength: number }> = { gentle: { target: -12, strength: 0.5 }, balanced: { target: -14, strength: 0.7 }, full: { target: -16, strength: 1 } };
 export const levelling = signal<Levelling>((localStorage.getItem('juice.levelling') as Levelling) in LEVELS ? (localStorage.getItem('juice.levelling') as Levelling) : 'balanced');
 effect(() => localStorage.setItem('juice.levelling', levelling.value));
+/** "Refresh library": the server looks through the music folder for new/removed files, then the list is reloaded */
+export async function rescanLibrary() {
+  const s = session.value;
+  if (!s) return;
+  showToast('Looking for new music…');
+  try {
+    const r = await fetch(`${s.serverUrl}/api/rescan`, { method: 'POST', headers: { Authorization: `Bearer ${s.token}` } });
+    const b = await r.json().catch(() => ({}));
+    await refresh();
+    showToast(!r.ok ? 'Could not refresh' : b.done ? (b.added || b.removed ? `Library updated: ${b.added} new or changed, ${b.removed} removed` : 'Library is up to date') : 'Still looking – new songs appear in a moment');
+  } catch { showToast('No connection'); }
+}
 export async function deleteTrack(id: string) {
   const s = session.value;
   if (!s) return false;
   const r = await fetch(`${s.serverUrl}/api/tracks/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${s.token}` } });
+  if (r.ok) { // the file is gone: take it out of the queue too (the one playing right now is skipped)
+    const q = player.queue.value;
+    for (let i = q.length - 1; i >= 0; i--) if (q[i].id === id && i !== player.index.value) player.removeFromQueue(i);
+    if (player.current.value?.id === id) player.next();
+  }
   return r.ok;
 }
 export const crossfadeSecs = signal(Number(localStorage.getItem('juice.crossfade') ?? 0)); // 0 = off

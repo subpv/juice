@@ -177,10 +177,12 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
-let scanning = false;
-async function rescan() {
-  if (scanning) return;
-  scanning = true;
+let scanning: Promise<{ added: number; removed: number }> | null = null;
+/** Look through the music folder. A second call while one runs waits for that one instead of starting another. */
+function rescan() {
+  return (scanning ??= scanOnce().finally(() => { scanning = null; }));
+}
+async function scanOnce() {
   const t0 = Date.now();
   let added = 0, removed = 0;
   try {
@@ -198,12 +200,12 @@ async function rescan() {
       if (!seen.has(r.path)) { run('DELETE FROM tracks WHERE id=?', r.id); removed++; }
     artistMap = null;
   } finally {
-    scanning = false;
     queueUnanalysed();
     if (AUTO_LYRICS) queueUnrecognised();
     inheritAlbumCover().catch(() => {}); // songs that still lack the album's cover get it now
     console.log(`scan: +${added} -${removed} in ${Date.now() - t0}ms, ${get('SELECT COUNT(*) n FROM tracks')!.n} tracks`);
   }
+  return { added, removed };
 }
 
 // ---- loudness analysis (volume normalisation) ---------------------------------------------
@@ -416,6 +418,7 @@ function checkLogin(username: string, password: string) {
   const env = USERS.get(name);
   if (env && !u) return crypto.timingSafeEqual(env, crypto.createHash('sha256').update(password).digest());
   if (!u) { crypto.scryptSync(password, 'x'.repeat(32), 32); return false; } // keep timing similar
+  if (!/^[0-9a-f]{64}$/.test(String(u.hash))) return false; // accounts made by single sign-on have no password
   return crypto.timingSafeEqual(Buffer.from(u.hash, 'hex'), crypto.scryptSync(password, u.salt, 32));
 }
 const sid = (token: string) => crypto.createHash('sha256').update(token).digest('hex').slice(0, 16);
@@ -801,6 +804,7 @@ async function inheritAlbumCover(id?: string) {
   const donors = all('SELECT id,album,artist,artists FROM tracks WHERE hasCover=1 AND edited>1');
   for (const me of bare) {
     const mine = artistSet(me), key = albumKey(me.album as string);
+    if (!key || key === 'singles') continue; // "Singles" is where songs without an album land: not one album, so no shared cover
     const sib = donors.find((d) => albumKey(d.album as string) === key && [...artistSet(d)].some((a) => mine.has(a)));
     if (!sib) continue;
     const f = ['.jpg', '.png'].map((e) => path.join(DATA, 'covers', sib.id + e)).find((x) => fs.existsSync(x));
@@ -1099,7 +1103,10 @@ async function api(req: Req, res: Res, url: URL) {
     for (const id of ids) if (get('SELECT id FROM tracks WHERE id=?', id)) editTrack(id, fields);
     return json(res, 200, all(`SELECT * FROM tracks WHERE id IN (${ids.map(() => '?').join(',') || "''"})`, ...ids).map(trackJson));
   }
-  if (p === '/api/rescan' && m === 'POST') { rescan(); return json(res, 202, { started: true }); }
+  if (p === '/api/rescan' && m === 'POST') { // waits for the scan (the app then shows what changed); a very big first scan just answers "still running"
+    const r = await Promise.race([rescan(), new Promise<null>((ok) => setTimeout(() => ok(null), 60e3))]);
+    return json(res, r ? 200 : 202, r ? { done: true, ...r } : { started: true });
+  }
   if (p === '/api/upload' && m === 'POST') return upload(req, res, user);
   if (p.startsWith('/api/upload/') && (await chunked(req, res, url, user, m))) return;
 

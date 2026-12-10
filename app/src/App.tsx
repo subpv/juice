@@ -1,6 +1,6 @@
 import { h, render } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { LibCur, holdTab, PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
+import { LibTabs, holdTab, PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
@@ -33,21 +33,12 @@ const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name ==
 const PEEK: Record<string, () => any> = { songs: () => h(Songs, null), albums: () => h(Albums, null), artists: () => h(Artists, null), playlists: () => h(Playlists, null), audiobooks: () => h(Audiobooks, null) };
 let peek: { el: HTMLElement; n: number; side: number; w: number } | null = null;
 const peekAt = (dx: number) => peek ? peek.side * peek.w + dx * 0.85 : 0;
-// one tab bar only: the sliding copies of pages are cut off above the bar's lower edge, so the real page's bar (which stays put) shows through
-const barBand = (m: HTMLElement) => {
-  const b = m.querySelector('.libseg') as HTMLElement | null;
-  if (!b) return 0;
-  const r = m.getBoundingClientRect(), br = b.getBoundingClientRect();
-  const hgt = br.bottom - r.top + 6;
-  return br.height > 0 && br.bottom > r.top ? hgt : 0;
-};
 /** a picture of the current page that can slide away while the real page (and its tab bar) stays where it is */
-const makeGhost = (main: HTMLElement, clip: boolean) => {
+const makeGhost = (main: HTMLElement) => {
   const r = main.getBoundingClientRect();
   const g = main.cloneNode(true) as HTMLElement;
   g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
   Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
-  if (clip) { const band = barBand(main); if (band) g.style.clipPath = `inset(${band}px 0 0 0)`; }
   document.body.appendChild(g);
   g.scrollTop = main.scrollTop;
   return g;
@@ -58,12 +49,10 @@ const showPeek = (n: number, side: number, m: HTMLElement) => {
   if (peek && peek.n === n) return;
   dropPeek();
   const r = m.getBoundingClientRect(), el = document.createElement('div');
-  el.className = 'main pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
+  el.className = 'main lib pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', willChange: 'transform' });
-  const band = barBand(m);
-  if (band) el.style.clipPath = `inset(${band}px 0 0 0)`;
   document.body.appendChild(el);
-  render(h(LibCur.Provider, { value: view.value.name }, PEEK[LIB[n]]()), el);
+  render(PEEK[LIB[n]](), el);
   peek = { el, n, side, w: r.width };
 };
 let holdT: ReturnType<typeof setTimeout> | undefined;
@@ -82,7 +71,7 @@ view.subscribe((v) => {
   const main = document.querySelector('.main:not(.pageghost)') as HTMLElement | null;
   if (!main || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const dir = navDir;
-  const g = handGhost ?? makeGhost(main, LIB.includes(oldKey) && LIB.includes(k));
+  const g = handGhost ?? makeGhost(main);
   handGhost = null;
   // like a card swiped away: the old page flies off sideways while the next one is already there and settles in
   const from = dragX; dragX = 0;
@@ -238,7 +227,7 @@ export function App() {
       if (s.mode !== 'x' || !m) return;
       const blocked = (dx < 0 && i >= LIB.length - 1) || (dx > 0 && i <= 0); // nothing further that way: rubber-band only
       if (blocked) dropPeek(); else { showPeek(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1, m); if (peek) peek.el.style.transform = `translateX(${peekAt(dx)}px)`; }
-      if (!dg) { dg = makeGhost(m, true); m.classList.add('dragging'); } // the real page stays put (one tab bar); its picture follows the finger
+      if (!dg) { dg = makeGhost(m); m.classList.add('dragging'); } // the real page stays put; its picture follows the finger (under the tab bar)
       dg.style.transform = `translateX(${dx * (blocked ? 0.18 : 0.85)}px)`;
     };
     const up = (e: PointerEvent) => {
@@ -305,8 +294,8 @@ export function App() {
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
-      <LibCur.Provider value={holdTab.value}>
-      <main class={'main' + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
+      {LIB.includes(v.name) && <div class="libbar"><LibTabs /></div>}
+      <main class={'main' + (LIB.includes(v.name) ? ' lib' : '') + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'home' && <Home />}
         {v.name === 'songs' && <Songs />}
         {v.name === 'albums' && <Albums />}
@@ -320,7 +309,6 @@ export function App() {
         {v.name === 'autolyrics' && <AutoLyricsTool />}
         {v.name === 'collection' && <Collection />}
       </main>
-      </LibCur.Provider>
       {update.value && (
         <div class="updatebar">
           <div class="ub-text">
