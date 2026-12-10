@@ -348,7 +348,11 @@ img{-webkit-user-drag:none;user-drag:none}
 .dlg input:focus{border-color:var(--accent)}
 .dlg-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}.dlg-actions .pill{justify-content:center;padding:12px}
 .pill.dangerfill{background:#e5484d;color:#fff}
-@media (max-width:800px){.dlg-scrim{place-items:start center;padding-top:18vh}}
+@media (max-width:800px){.dlg-scrim{place-items:start center;padding-top:18vh}
+  /* never taller than the space below the top gap: the buttons at the bottom must stay reachable */
+  .dlg{max-height:calc(100dvh - 18vh - 20px);overflow-y:auto;overscroll-behavior:contain}
+  .dlg-scrim:has(.dlg.tall){padding-top:calc(12px + env(safe-area-inset-top))}
+  .dlg-scrim .dlg.tall{max-height:calc(100dvh - 24px - env(safe-area-inset-top))}}
 .panel{margin-bottom:14px}.panel+p.muted.small{margin:18px 4px 0}
 .panel b{font-size:16px}.panel .muted.small{line-height:1.45}
 .sheet.feedback{gap:10px}.sheet.feedback .chips{margin:4px 0 2px}.sheet.feedback p.muted{line-height:1.45;margin:0 2px}.sheet.feedback .row{margin-top:4px}

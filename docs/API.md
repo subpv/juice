@@ -31,7 +31,10 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | POST | `/api/upload` | multipart: `file` + optional `title`,`artist`,`album` → the created track (same shape as `/api/tracks` items). `413` too big, `415` not audio |
 
 - JSON endpoints: `Authorization: Bearer <token>`.
-- `<audio>`/`<img>` can't send headers, so `stream` and `cover` also accept `?token=<token>`.
+- `<audio>`/`<img>` can't send headers, so `stream`, `cover` and `GET /api/artists/image` accept `?k=<media key>`.
+  `GET /api/auth/media` (bearer) → `{key}`: a key that opens only those three, per signed-in device, and stops working when that device is signed out.
+  `?token=` is still accepted on those three for apps older than 0.6.26; every other route needs the header.
+- Sessions are stored as SHA-256 of the token; responses carry `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
 - CORS must allow the app origins: `tauri://localhost`, `http://tauri.localhost`,
   `https://tauri.localhost`, `http://localhost`, `https://localhost`, `capacitor://localhost`
   (allow `Authorization` + `Content-Type`, methods `GET,PUT,POST,DELETE`).

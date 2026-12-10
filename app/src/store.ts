@@ -236,7 +236,7 @@ class Player {
   position = signal(0);
   duration = signal(0);
   shuffle = signal(false);
-  repeat = signal<Repeat>('off');
+  repeat = signal<Repeat>((['off', 'all', 'one'] as const).find((x) => x === localStorage.getItem('juice.repeat')) ?? 'all'); // loop the queue unless the user turned it off
   volume = signal(Number(localStorage.getItem('juice.volume') ?? 0.9));
   current = computed(() => this.queue.value[this.index.value] ?? null);
   buffering = signal(false);
@@ -254,11 +254,12 @@ class Player {
       this.volume.value; this.normalize.value; this.current.value; levelling.value;
       if (!this.fading && !this.ramping) this.audio.volume = this.level(this.current.value);
     });
+    effect(() => localStorage.setItem('juice.repeat', this.repeat.value));
     effect(() => { localStorage.setItem('juice.volume', String(this.volume.value)); localStorage.setItem('juice.normalize', this.normalize.value ? '1' : '0'); });
     effect(() => this.syncMediaSession());
     this.bindMediaKeys();
     effect(() => { this.queue.value; this.index.value; this.persist(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) return; this.persist(); const c = this.current.value; if (c?.audiobook && !this.audio.paused) savePosition(c, this.audio.currentTime); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (this.ramping && !this.fading) { this.ramping = false; this.audio.volume = this.level(this.current.value); } this.persist(); const c = this.current.value; if (c?.audiobook && !this.audio.paused) savePosition(c, this.audio.currentTime); });
   }
 
   /** Output level of a track: your volume, lowered for loud masters (loudness normalisation). The element can only be turned down, never up. */
@@ -315,6 +316,9 @@ class Player {
     return crossfadeSecs.value ? { style: 'fade', secs: crossfadeSecs.value } : null;
   }
   private maybeCrossfade(a: HTMLAudioElement) {
+    // In the background (another app open, screen off) the phone slows down timers a lot, so a blend could hang half-way:
+    // then the plain 'ended' → next song is used instead.
+    if (document.hidden) return;
     if (this.fading || a.paused || this.repeat.value === 'one' || !isFinite(a.duration) || this.current.value?.audiobook) return;
     const tr = this.transition();
     if (!tr) return;
@@ -341,7 +345,7 @@ class Player {
         const secs = Math.max(1, x);
         const t0 = performance.now(), ms = secs * 1000;
         const step = () => {
-          const k = Math.min(1, (performance.now() - t0) / ms);
+          const k = document.hidden ? 1 : Math.min(1, (performance.now() - t0) / ms); // went to the background: finish at once
           inc.volume = this.level(nextT) * Math.sin(k * Math.PI / 2);
           out.volume = this.level(curT) * Math.cos(k * Math.PI / 2);
           if (k < 1) return void setTimeout(step, 50);
@@ -420,12 +424,12 @@ class Player {
     };
     // Cutting a playing song dead (or starting one mid-wave) makes a click: fade the old one out quickly, fade the new one in.
     const a = this.audio;
-    if (!a.paused && a.src && !this.fading && a.volume > 0.02) {
+    if (!a.paused && a.src && !this.fading && a.volume > 0.02 && !document.hidden) {
       this.ramping = true;
       const v0 = a.volume, t0 = performance.now();
       const step = () => {
         if (tok !== this.loadTok) return;
-        const k = Math.min(1, (performance.now() - t0) / 70);
+        const k = document.hidden ? 1 : Math.min(1, (performance.now() - t0) / 70);
         a.volume = v0 * (1 - k);
         if (k < 1) setTimeout(step, 10); else go();
       };
@@ -436,6 +440,17 @@ class Player {
   private ramping = false;
   private startPlaying(src: string, t: Track, tok: number) {
     const a = this.audio;
+    if (document.hidden) {
+      // Background: no fade-in. It needs timers, which the phone holds back in the background – the next song
+      // would play silently until Juice is opened again. Start at full level straight away.
+      this.ramping = false;
+      a.volume = this.level(t);
+      a.src = src;
+      const bm0 = t.audiobook ? positions.value[t.id] : undefined;
+      if (bm0) a.addEventListener('loadedmetadata', () => { if (tok === this.loadTok && a === this.audio) a.currentTime = Math.max(0, bm0.pos - 3); }, { once: true });
+      a.play().catch(() => {});
+      return;
+    }
     this.ramping = true;
     a.volume = 0;
     a.src = src;
@@ -444,7 +459,7 @@ class Player {
       if (tok !== this.loadTok || a !== this.audio) return;
       const to = this.level(t), t0 = performance.now();
       const step = () => {
-        if (tok !== this.loadTok || a !== this.audio || this.fading) return;
+        if (tok !== this.loadTok || a !== this.audio || this.fading || !this.ramping) return; // !ramping: already at full level (background)
         const k = Math.min(1, (performance.now() - t0) / 120);
         a.volume = to * k;
         if (k < 1) setTimeout(step, 12); else restore();

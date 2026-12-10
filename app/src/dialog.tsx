@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 interface Dlg {
   kind: 'text' | 'confirm' | 'form';
@@ -35,7 +35,7 @@ export function Dialog() {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [err, setErr] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // before the dialog is painted: fast typing right after it opens is not wiped
     if (!d) return;
     setText(d.value);
     setVals(Object.fromEntries((d.fields ?? []).map((f) => [f.key, f.value ?? ''])));

@@ -14,6 +14,8 @@ export interface Session {
   serverUrl: string;
   token: string;
   user?: string;
+  /** Opens only music/covers/artist pictures; used in media URLs instead of the login token (servers from 0.6.26). */
+  mediaKey?: string;
 }
 
 const KEY = 'juice.session';
@@ -135,7 +137,7 @@ export class HttpBackend implements Backend {
   }
   wrapped(): Promise<Wrapped> { return this.acct('/api/wrapped', 'GET'); }
   async listArtistImages(): Promise<Record<string, number>> { return this.acct('/api/artist-images', 'GET'); }
-  artistImageUrl(key: string, rev: number) { return `${this.s.serverUrl}/api/artists/image?token=${encodeURIComponent(this.s.token)}&key=${encodeURIComponent(key)}&v=${rev}`; }
+  artistImageUrl(key: string, rev: number) { return `${this.media('/api/artists/image')}&key=${encodeURIComponent(key)}&v=${rev}`; }
   async setArtistImage(key: string, file: Blob): Promise<number> {
     const res = await fetch(`${this.s.serverUrl}/api/artists/image?key=${encodeURIComponent(key)}`, { method: 'PUT', headers: { Authorization: `Bearer ${this.s.token}` }, body: file });
     if (res.status === 401) { this.onUnauthorized(); throw new AuthError('Session expired'); }
@@ -163,9 +165,20 @@ export class HttpBackend implements Backend {
 
   get serverUrl() { return this.s.serverUrl; }
 
-  // <audio>/<img> cannot send headers, so media URLs carry the token in the query string.
+  // <audio>/<img> cannot send headers, so media URLs carry a key in the query string: a media-only key
+  // when the server gives one, the login token only for older servers.
   private media(path: string) {
-    return `${this.s.serverUrl}${path}?token=${encodeURIComponent(this.s.token)}`;
+    return this.s.mediaKey ? `${this.s.serverUrl}${path}?k=${this.s.mediaKey}` : `${this.s.serverUrl}${path}?token=${encodeURIComponent(this.s.token)}`;
+  }
+  /** Ask once per sign-in for the media key (kept in the saved session). */
+  async ensureMediaKey() {
+    if (this.s.mediaKey) return;
+    try {
+      const r = await fetch(`${this.s.serverUrl}/api/auth/media`, { headers: { Authorization: `Bearer ${this.s.token}` } });
+      if (!r.ok) return; // older server: keep using the token
+      const { key } = await r.json();
+      if (typeof key === 'string' && key) { this.s.mediaKey = key; saveSession(this.s); }
+    } catch { /* offline: try again next time */ }
   }
 
   private map(t: ApiTrack): Track {
@@ -176,6 +189,7 @@ export class HttpBackend implements Backend {
     };
   }
   async listTracks() {
+    await this.ensureMediaKey();
     const rows: ApiTrack[] = await (await this.req('/api/tracks')).json();
     return rows.map((t) => this.map(t));
   }

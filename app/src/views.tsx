@@ -131,7 +131,8 @@ export function Artists() {
 }
 
 export const plMenu = signal<string | null>(null);
-function PlaylistMenu() {
+/** Long-press / right-click menu of a playlist. Drawn by App (not inside the page), so it lies above the player bar. */
+export function PlaylistMenu() {
   const p = playlists.value.find((x) => x.id === plMenu.value);
   if (!p) return null;
   const close = () => (plMenu.value = null);
@@ -162,7 +163,6 @@ let held = 0;
 export function Playlists() {
   return (
     <>
-      <PlaylistMenu />
       <PageHead title="Playlists">
         <button class="pill" onClick={async () => { const n = await askText({ title: 'New playlist', placeholder: 'Give it a name', ok: 'Create' }); if (n) createPlaylist(n); }}><I.Plus size={18} /> New</button>
       </PageHead>

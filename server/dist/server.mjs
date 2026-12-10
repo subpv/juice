@@ -21135,7 +21135,30 @@ function checkLogin(username, password) {
   if (!/^[0-9a-f]{64}$/.test(String(u.hash))) return false;
   return crypto.timingSafeEqual(Buffer.from(u.hash, "hex"), crypto.scryptSync(password, u.salt, 32));
 }
-var sid = (token) => crypto.createHash("sha256").update(token).digest("hex").slice(0, 16);
+var tokenHash = (token) => crypto.createHash("sha256").update(token).digest("hex");
+var sid = (hash) => hash.slice(0, 16);
+if (!get("SELECT v FROM kv WHERE k='session-hash-v1'")) {
+  for (const r of all("SELECT token FROM sessions")) run("UPDATE sessions SET token=? WHERE token=?", tokenHash(String(r.token)), r.token);
+  run("INSERT INTO kv(k,v) VALUES('session-hash-v1','1')");
+}
+var MEDIA_SECRET = (() => {
+  const r = get("SELECT v FROM kv WHERE k='media-secret'");
+  if (r) return String(r.v);
+  const v = crypto.randomBytes(32).toString("hex");
+  run("INSERT INTO kv(k,v) VALUES('media-secret',?)", v);
+  return v;
+})();
+var mediaMac = (hash) => crypto.createHmac("sha256", MEDIA_SECRET).update(hash).digest("hex").slice(0, 32);
+var mediaKey = (hash) => `${sid(hash)}.${mediaMac(hash)}`;
+function mediaUser(k) {
+  const m = /^([0-9a-f]{16})\.([0-9a-f]{32})$/.exec(k);
+  if (!m) return null;
+  for (const s of all("SELECT token,user,created FROM sessions WHERE substr(token,1,16)=?", m[1])) {
+    if (Date.now() - s.created > TOKEN_TTL) continue;
+    if (crypto.timingSafeEqual(Buffer.from(mediaMac(String(s.token))), Buffer.from(m[2]))) return s.user;
+  }
+  return null;
+}
 function deviceName(ua) {
   const os2 = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Linux|X11/i.test(ua) ? "Linux" : /Mac/i.test(ua) ? "Mac" : "Device";
   const app = /; wv\)|Juice\//i.test(ua) ? "Juice app" : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
@@ -21145,7 +21168,7 @@ function newSession(name, req) {
   const token = crypto.randomBytes(32).toString("hex");
   run(
     "INSERT INTO sessions(token,user,created,device,ip,seen) VALUES(?,?,?,?,?,?)",
-    token,
+    tokenHash(token),
     name,
     Date.now(),
     req ? deviceName(String(req.headers["user-agent"] ?? "")) : null,
@@ -21273,13 +21296,17 @@ function wrapped(user) {
     first
   };
 }
-function authUser(req, url) {
+function callerHash(req, url, allowQuery) {
   const h = req.headers.authorization;
-  const token = h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token");
-  if (!token) return null;
-  const s = get("SELECT user,created,seen FROM sessions WHERE token=?", token);
+  const token = h?.startsWith("Bearer ") ? h.slice(7) : allowQuery ? url.searchParams.get("token") : null;
+  return token ? tokenHash(token) : "";
+}
+function authUser(req, url, allowQuery = false) {
+  const hash = callerHash(req, url, allowQuery);
+  if (!hash) return null;
+  const s = get("SELECT user,created,seen FROM sessions WHERE token=?", hash);
   if (!s || Date.now() - s.created > TOKEN_TTL) return null;
-  if (!s.seen || Date.now() - s.seen > 6e4) run("UPDATE sessions SET seen=?,ip=? WHERE token=?", Date.now(), clientIp(req), token);
+  if (!s.seen || Date.now() - s.seen > 6e4) run("UPDATE sessions SET seen=?,ip=? WHERE token=?", Date.now(), clientIp(req), hash);
   return s.user;
 }
 var fails = /* @__PURE__ */ new Map();
@@ -21830,17 +21857,16 @@ async function api(req, res, url) {
     run("INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?)", name, salt, crypto.scryptSync(String(password), salt, 32).toString("hex"), Date.now());
     return json(res, 201, { token: newSession(name, req), user: { name } });
   }
-  const user = authUser(req, url);
+  const isMedia = (m === "GET" || m === "HEAD") && (/^\/api\/tracks\/[0-9a-f]+\/(stream|cover)$/.test(p) || p === "/api/artists/image");
+  const k = url.searchParams.get("k");
+  const user = isMedia && k ? mediaUser(k) : authUser(req, url, isMedia);
   if (!user) return json(res, 401, { error: "unauthorized" });
+  const myHash = callerHash(req, url, false);
+  if (p === "/api/auth/media" && m === "GET") return json(res, 200, { key: mediaKey(myHash) });
   if (p === "/api/auth/logout" && m === "POST") {
-    const h = req.headers.authorization;
-    run("DELETE FROM sessions WHERE token=?", h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token") ?? "");
+    run("DELETE FROM sessions WHERE token=?", myHash);
     return json(res, 200, { ok: true });
   }
-  const myToken = () => {
-    const h = req.headers.authorization;
-    return h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token") ?? "";
-  };
   if (p === "/api/auth/password" && m === "POST") {
     if (OIDC_ON) return json(res, 403, { error: `Passwords are managed in ${OIDC_NAME}` });
     const { current = "", next = "" } = await readJson(req);
@@ -21856,20 +21882,20 @@ async function api(req, res, url) {
     const salt = crypto.randomBytes(16).toString("hex");
     const hash = crypto.scryptSync(String(next), salt, 32).toString("hex");
     run("INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET salt=excluded.salt, hash=excluded.hash", user, salt, hash, Date.now());
-    run("DELETE FROM sessions WHERE user=? AND token<>?", user, myToken());
+    run("DELETE FROM sessions WHERE user=? AND token<>?", user, myHash);
     return json(res, 200, { ok: true });
   }
   if (p === "/api/auth/sessions" && m === "GET") {
-    const mine = sid(myToken());
+    const mine = sid(myHash);
     return json(res, 200, all("SELECT token,device,ip,created,seen FROM sessions WHERE user=? ORDER BY seen DESC", user).map((r) => ({ id: sid(r.token), device: r.device ?? "Unknown device", ip: r.ip ?? "", created: r.created, seen: r.seen ?? r.created, current: sid(r.token) === mine })));
   }
   if (p === "/api/auth/sessions" && m === "DELETE") {
-    run("DELETE FROM sessions WHERE user=? AND token<>?", user, myToken());
+    run("DELETE FROM sessions WHERE user=? AND token<>?", user, myHash);
     return json(res, 200, { ok: true });
   }
   mm0 = p.match(/^\/api\/auth\/sessions\/([0-9a-f]{16})$/);
   if (mm0 && m === "DELETE") {
-    for (const r of all("SELECT token FROM sessions WHERE user=?", user)) if (sid(r.token) === mm0[1]) run("DELETE FROM sessions WHERE token=?", r.token);
+    run("DELETE FROM sessions WHERE user=? AND substr(token,1,16)=?", user, mm0[1]);
     return json(res, 200, { ok: true });
   }
   if (p === "/api/plays" && m === "POST") {
@@ -21917,7 +21943,7 @@ async function api(req, res, url) {
     const kind = KINDS.includes(b.kind) ? b.kind : "other";
     if (text.length < 3) return json(res, 400, { error: "please write a few words" });
     const meta = {};
-    for (const k of ["screen", "version", "platform", "nowPlaying", "device"]) if (b[k]) meta[k] = String(b[k]).slice(0, 200);
+    for (const k2 of ["screen", "version", "platform", "nowPlaying", "device"]) if (b[k2]) meta[k2] = String(b[k2]).slice(0, 200);
     let sig = null;
     if (kind === "crash") {
       sig = crypto.createHash("sha1").update(String(b.signature ?? text.split("\n").slice(0, 2).join("|"))).digest("hex").slice(0, 16);
@@ -21944,7 +21970,7 @@ async function api(req, res, url) {
   }
   if (p === "/api/feedback.md" && m === "GET") {
     const md = all("SELECT * FROM feedback ORDER BY id DESC").map((r) => `## #${r.id} [${r.kind}] from ${r.user} \u2013 ${new Date(r.created).toISOString()}
-${Object.entries(JSON.parse(r.meta ?? "{}")).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
+${Object.entries(JSON.parse(r.meta ?? "{}")).map(([k2, v]) => `- ${k2}: ${v}`).join("\n")}
 
 ${r.text}
 ${r.issue ? `
@@ -22164,6 +22190,10 @@ var server = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   res.setHeader("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     return res.end();

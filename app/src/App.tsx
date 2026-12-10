@@ -10,7 +10,7 @@ import { online } from './offline';
 import { TransitionSheet } from './fxui';
 import { AutoLyricsTool, Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
-import { plMenu, Albums, Audiobooks, collectionBack, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
+import { plMenu, PlaylistMenu, Albums, Audiobooks, collectionBack, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
 import { loading, player, refresh, session, showToast, startSession, toast, view } from './store';
 import { DEFAULT_SERVER, ssoExchange } from './api';
 import { buzz } from './gestures';
@@ -21,6 +21,19 @@ const NAV = [
   ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
   ['playlists', 'Playlists', I.List], ['audiobooks', 'Audiobooks', I.Wave], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up], ['settings', 'Settings', I.Gear],
 ] as const;
+
+/** Close whatever lies on top (dialog, edit sheet, menu, queue, player…); false if nothing was open. Back button + Escape. */
+function closeTop() {
+  if (cancelDialog()) return true;
+  if (editing.value) { editing.value = null; return true; }
+  if (lyricsEditing.value) { lyricsEditing.value = null; return true; }
+  if (plMenu.value) { plMenu.value = null; return true; }
+  if (sheetTrack.value) { sheetTrack.value = null; return true; }
+  if (queueOpen.value) { queueOpen.value = false; return true; }
+  if (feedbackOpen.value) { feedbackOpen.value = false; return true; }
+  if (nowOpen.value) { closeNow(); return true; }
+  return false;
+}
 
 const LIB = ['songs', 'albums', 'artists', 'playlists', 'audiobooks'];
 const PHONE_NAV = [['home', 'Home', I.Home], ['library', 'Library', I.Music], ['search', 'Search', I.Search], ['upload', 'Upload', I.Up]] as const;
@@ -126,6 +139,7 @@ export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
+      if (e.key === 'Escape' && !wrappedOpen.value && closeTop()) { e.preventDefault(); return; } // Wrapped closes itself
       if (el.closest('input,textarea,select,[contenteditable]')) return;
       if (e.code === 'Space' && !el.closest('button')) { e.preventDefault(); player.toggle(); }
       else if (e.ctrlKey && e.key === 'ArrowRight') player.next();
@@ -142,16 +156,9 @@ export function App() {
       const { App: Cap } = await import('@capacitor/app');
       h = await Cap.addListener('backButton', () => {
         const v = view.value;
-        if (cancelDialog()) return;
+        if (closeTop()) return;
         if (wrappedOpen.value) { wrappedOpen.value = false; return; }
-        if (editing.value) { editing.value = null; return; }
-        if (lyricsEditing.value) { lyricsEditing.value = null; return; }
-        if (plMenu.value) plMenu.value = null;
-        else if (sheetTrack.value) sheetTrack.value = null;
-        else if (queueOpen.value) queueOpen.value = false;
-        else if (feedbackOpen.value) feedbackOpen.value = false;
-        else if (nowOpen.value) closeNow();
-        else if (v.name === 'collection') view.value = { name: collectionBack(v) } as never;
+        if (v.name === 'collection') view.value = { name: collectionBack(v) } as never;
         else if (v.name === 'dupes' || v.name === 'autolyrics') view.value = { name: 'settings' };
         else if (v.name !== 'home') view.value = { name: 'home' };
         else Cap.minimizeApp();
@@ -327,6 +334,7 @@ export function App() {
       )}
       <PlayerBar />
       <Sheet />
+      <PlaylistMenu />
       {queueOpen.value && <QueuePanel />}
       {wrappedOpen.value && <Wrapped />}
       <FeedbackSheet />
