@@ -65,8 +65,18 @@ const showPeek = (n: number, side: number, m: HTMLElement) => {
   el.className = 'main lib pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', willChange: 'transform' });
   document.body.appendChild(el);
+  // show the neighbour where it was left, not at the top (it jumped to the top and back while swiping in)
+  const want: number = (window as any).__scroll?.get(LIB[n]) ?? 0;
+  (window as any).__scrollWant = want; // long lists render far enough down to reach it
   render(PEEK[LIB[n]](), el);
-  peek = { el, n, side, w: r.width };
+  (window as any).__scrollWant = 0;
+  const p = { el, n, side, w: r.width }, t0 = performance.now();
+  const put = () => {
+    if (peek !== p) return;
+    el.scrollTop = want;
+    if (Math.abs(el.scrollTop - want) > 1 && performance.now() - t0 < 1500) requestAnimationFrame(put); // content still growing
+  };
+  peek = p; put();
 };
 let holdT: ReturnType<typeof setTimeout> | undefined;
 let rigid = false; // a swipe was let go with the neighbour page dragged in: the old page then leaves exactly as fast as that one arrives (no gaps, no wobble)
