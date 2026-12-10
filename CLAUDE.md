@@ -24,6 +24,7 @@ Personal music streaming for the owner + one friend. Server on TrueNAS SCALE (`j
 - "Refresh library" = `POST /api/rescan` (waits for the scan, max 60 s) then reload; the server also scans every 15 min and at start.
 - Media URLs use `?k=` media keys (HMAC of the session hash, `/api/auth/media`), not the login token; sessions are stored hashed (`tokenHash`). `?token=` only still works on stream/cover/artist image for old APKs.
 - Background playback: in the background the phone throttles timers, so fades must never be needed to make sound. `startPlaying`/`load`/`maybeCrossfade` skip fades when `document.hidden` (a fade-in from volume 0 left the next song silent until the app was opened).
+- Android media controls: never hand the MediaSession plugin an http artwork URL. Its native setMetadata downloads it and an IOException (offline) is rethrown by Capacitor as a RuntimeException = app crash. `coverData()` in `store.ts` turns the cover into a small JPEG data URL in JS instead.
 - Escape (desktop) and the Android back button share `closeTop()` in `App.tsx`. Overlays (sheets, menus) must be drawn by `App`, not inside a page, or the player bar covers them.
 - Chromecast was tried (0.6.16–0.6.18) and removed again: the Android app crashed on start with it. Do not re-add without a real device to test on.
 

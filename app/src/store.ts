@@ -566,10 +566,18 @@ class Player {
   private syncMediaSession() {
     const t = this.current.value;
     if (!t) return;
-    MediaSession.setMetadata({
-      title: t.title, artist: t.artist, album: t.album,
-      artwork: t.cover ? [{ src: t.cover, sizes: '512x512', type: 'image/jpeg' }] : [],
-    }).catch(() => {});
+    const meta = { title: t.title, artist: t.artist, album: t.album };
+    if (!NATIVE) {
+      MediaSession.setMetadata({ ...meta, artwork: t.cover ? [{ src: t.cover, sizes: '512x512', type: 'image/jpeg' }] : [] }).catch(() => {});
+      return;
+    }
+    // Android: the native side would download an http cover itself – without internet that error closed the whole app.
+    // So the picture is fetched here (works offline for downloaded songs) and handed over as data; no picture if that fails.
+    MediaSession.setMetadata({ ...meta, artwork: [] }).catch(() => {});
+    if (!t.cover) return;
+    coverData(t.cover).then((src) => {
+      if (src && this.current.value?.id === t.id) MediaSession.setMetadata({ ...meta, artwork: [{ src, sizes: '512x512', type: 'image/jpeg' }] }).catch(() => {});
+    });
   }
   private pushPosition() {
     const a = this.audio;
@@ -589,5 +597,20 @@ class Player {
       this.pushPosition();
     });
   }
+}
+const NATIVE = !!(window as any).Capacitor?.isNativePlatform?.();
+/** A cover as a small JPEG data URL (for the Android media controls), or null when it can't be had. */
+async function coverData(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const bmp = await createImageBitmap(await r.blob());
+    const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return c.toDataURL('image/jpeg', 0.85);
+  } catch { return null; }
 }
 export const player = new Player();
