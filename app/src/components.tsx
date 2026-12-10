@@ -10,7 +10,7 @@ import { queueOpen } from './queue';
 import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
-import { askConfirm, askText } from './dialog';
+import { askForm, askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
@@ -70,7 +70,9 @@ export function Sheet() {
         }}><I.Plus size={18} /> New playlist</button>
         <button class="row-btn danger" onClick={async () => {
           close();
-          if (!(await askConfirm({ title: 'Delete this song?', message: `“${t.title}” is removed from the server and from your playlists. This cannot be undone.`, ok: 'Delete', danger: true }))) return;
+          const norm = (x: string) => x.trim().toLowerCase();
+          const f = await askForm({ title: 'Delete this song?', message: `“${t.title}” is removed from the server and from your playlists. This cannot be undone. Type the song title to confirm.`, fields: [{ key: 'name', label: 'Song title', placeholder: t.title }], ok: 'Delete', validate: (v) => (norm(v.name || '') === norm(t.title) ? null : 'The title does not match') });
+          if (!f) return;
           if (await deleteTrack(t.id)) { showToast('Deleted'); refresh(); } else showToast('Could not delete');
         }}><I.Trash size={18} /> Delete song</button>
       </div>
