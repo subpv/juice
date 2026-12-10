@@ -295,6 +295,11 @@ img{-webkit-user-drag:none;user-drag:none}
 .toast{transform:none;translate:-50% 0;width:max-content;max-width:calc(100vw - 32px);text-align:center;box-shadow:0 8px 24px #0008}
 
 .cover img{opacity:0;transition:opacity .35s ease}.cover img.in{opacity:1}
+/* Android WebView can drop the rounded clip of .cover while the picture inside fades in: the round artist picture
+   (and album corners) then showed square = bigger for a moment, then round again. So the picture is rounded itself,
+   and pages reached by switching tabs (and the sliding pictures of pages) show their covers without the fade. */
+.cover img{border-radius:inherit}
+.main.tabswitch .cover img,.pageghost .cover img{transition:none;opacity:1}
 .tnum{font-variant-numeric:tabular-nums}
 .play.buffering{position:relative}
 .play.buffering::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:3px solid transparent;border-top-color:var(--accent);animation:spin .8s linear infinite}
