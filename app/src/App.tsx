@@ -140,8 +140,10 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (e.key === 'Escape' && !wrappedOpen.value && closeTop()) { e.preventDefault(); return; } // Wrapped closes itself
-      if (el.closest('input,textarea,select,[contenteditable]')) return;
-      if (e.code === 'Space' && !el.closest('button')) { e.preventDefault(); player.toggle(); }
+      // typing fields keep their keys; sliders (seek, volume) and buttons do not: Space always means play/pause
+      if (el.closest('textarea,select,[contenteditable]') || (el.closest('input') && (el as HTMLInputElement).type !== 'range' && (el as HTMLInputElement).type !== 'checkbox')) return;
+      if (e.code === 'Space' && !e.repeat && !document.querySelector('.dlg-scrim, .scrim, .wrapped')) { e.preventDefault(); player.toggle(); }
+      else if (e.code === 'Space' && !el.closest('button')) e.preventDefault();
       else if (e.ctrlKey && e.key === 'ArrowRight') player.next();
       else if (e.ctrlKey && e.key === 'ArrowLeft') player.prev();
       else if (e.key === '/') { e.preventDefault(); view.value = { name: 'search' }; }
