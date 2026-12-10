@@ -596,4 +596,4 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .w-mute{position:absolute;top:calc(26px + env(safe-area-inset-top));right:56px;color:#fff;z-index:2}
 .wrapped .w-close,.wrapped .w-mute{z-index:5}
 .row-btn.danger{color:#ff8a8a}
-.pageghost .libseg button,.main.tabswitch .libseg button{transition:none!important}
+.pageghost .libseg button{transition:background .19s ease-in,color .19s ease-in}

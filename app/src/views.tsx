@@ -395,12 +395,15 @@ export function Settings() {
 }
 
 const showPw = signal(false);
-const busy = signal(false), loginErr = signal(''), url = signal(DEFAULT_SERVER), pw = signal(''), user = signal(localStorage.getItem('juice.user') ?? ''), invite = signal(''), signup = signal(false);
+const busy = signal(false), loginErr = signal(''), url = signal(''), pw = signal(''), user = signal(''), invite = signal(''), signup = signal(false);
+// opened from the server's own page (browser, desktop app): leaving the address empty means "this server"; the Android app has to be told once
+const SAME_ORIGIN = DEFAULT_SERVER === location.origin;
 export function Login() {
   const submit = async (e: Event) => {
     e.preventDefault();
     busy.value = true; loginErr.value = '';
-    try { localStorage.setItem('juice.user', user.value); startSession(signup.value ? await register(url.value, user.value.trim(), pw.value, invite.value) : await login(url.value, user.value.trim(), pw.value)); }
+    const server = url.value.trim().replace(/\/+$/, '') || (SAME_ORIGIN ? DEFAULT_SERVER : '');
+    try { startSession(signup.value ? await register(server, user.value.trim(), pw.value, invite.value) : await login(server, user.value.trim(), pw.value)); }
     catch (err) { loginErr.value = (err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message; }
     finally { busy.value = false; }
   };
@@ -410,7 +413,7 @@ export function Login() {
       <h1>Juice</h1>
       <p class="muted">Your music, your server.</p>
       <form onSubmit={submit}>
-        <label>Server<input type="url" required value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
+        <label>Server<input type="url" required={!SAME_ORIGIN} placeholder={SAME_ORIGIN ? location.host : 'https://your-server'} autocapitalize="none" value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
         <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
         <label>Password<input type={showPw.value ? 'text' : 'password'} required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} />
           <button type="button" class="link small showpw" onClick={() => (showPw.value = !showPw.value)}>{showPw.value ? 'Hide password' : 'Show password'}</button></label>
