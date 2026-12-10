@@ -66,11 +66,11 @@ view.subscribe((v) => {
   // like a card swiped away: the old page flies off sideways with a little tilt while the next one is already there and settles in
   const from = dragX; dragX = 0;
   const wide = innerWidth > 800; // on a big screen a tilting full-window card would be too much: a short, calm slide instead
-  const tilt = wide ? 0 : 9, far = wide ? 14 : 112;
+  const tilt = 0, far = wide ? 14 : 112;
   const an = g.animate([
     { transform: `translateX(${from}px) rotate(${(from / r.width) * tilt}deg)`, opacity: 1 },
     { transform: `translateX(${-dir * far}%) rotate(${-dir * tilt}deg)`, opacity: wide ? 0 : 0.2, offset: 0.8 },
-    { transform: `translateX(${-dir * (far + 8)}%) rotate(${-dir * (tilt + 1)}deg)`, opacity: 0 },
+    { transform: `translateX(${-dir * (far + 8)}%) rotate(0deg)`, opacity: 0 },
   ], { duration: wide ? 170 : 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' });
   an.onfinish = an.oncancel = () => g.remove();
 });
