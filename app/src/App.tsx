@@ -11,7 +11,8 @@ import { TransitionSheet } from './fxui';
 import { AutoLyricsTool, Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
 import { plMenu, Albums, Audiobooks, collectionBack, Artists, Collection, Login, Playlists, SearchView, Settings, Songs, Upload } from './views';
-import { loading, player, refresh, session, toast, view } from './store';
+import { loading, player, refresh, session, showToast, startSession, toast, view } from './store';
+import { DEFAULT_SERVER, ssoExchange } from './api';
 import { buzz } from './gestures';
 import { Dialog, cancelDialog } from './dialog';
 import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
@@ -80,8 +81,34 @@ view.subscribe((v) => {
   an.onfinish = an.oncancel = () => g.remove();
 });
 
+// single sign-on: the server sends the browser back with a one-time code (?sso=…), the Android app via dk.maidev.juice://sso?code=…
+const finishSso = async (code: string, server: string) => {
+  try { startSession(await ssoExchange(server, code)); }
+  catch (e) { showToast((e as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (e as Error).message); }
+};
 export function App() {
   useEffect(() => { refresh(); checkForUpdate(); }, [session.value?.token]);
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get('sso');
+    if (!code) return;
+    history.replaceState(null, '', location.pathname + location.hash);
+    finishSso(code, DEFAULT_SERVER);
+  }, []);
+  useEffect(() => {
+    let h: { remove: () => void } | undefined;
+    (async () => {
+      if (!(window as any).Capacitor?.isNativePlatform?.()) return;
+      const { App: Cap } = await import('@capacitor/app');
+      h = await Cap.addListener('appUrlOpen', async (e) => {
+        if (!e.url.startsWith('dk.maidev.juice://sso')) return;
+        const code = new URL(e.url).searchParams.get('code');
+        import('@capacitor/browser').then((b) => b.Browser.close()).catch(() => {});
+        const server = localStorage.getItem('juice.ssoServer');
+        if (code && server) finishSso(code, server);
+      });
+    })();
+    return () => h?.remove();
+  }, []);
   useEffect(() => { // desktop apps: look again whenever the window comes back, at most every 10 minutes
     let last = Date.now();
     const on = () => { if (document.visibilityState === 'visible' && Date.now() - last > 10 * 60e3) { last = Date.now(); checkForUpdate(); } };

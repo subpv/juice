@@ -20649,8 +20649,14 @@ for (const e of (process.env.JUICE_USERS ?? "").split(";").map((s) => s.trim()).
 }
 var INVITE = process.env.JUICE_INVITE_CODE ?? "";
 var MAX_USERS = Number(process.env.JUICE_MAX_USERS) > 0 ? Number(process.env.JUICE_MAX_USERS) : 5;
-if (!USERS.size && !INVITE) {
-  console.error('No users configured. Set JUICE_USERS="name:password" and/or JUICE_INVITE_CODE.');
+var OIDC_ISSUER = (process.env.JUICE_OIDC_ISSUER ?? "").trim().replace(/\/+$/, "");
+var OIDC_ID = (process.env.JUICE_OIDC_CLIENT_ID ?? "").trim();
+var OIDC_SECRET = (process.env.JUICE_OIDC_CLIENT_SECRET ?? "").trim();
+var OIDC_NAME = process.env.JUICE_OIDC_NAME || "Authentik";
+var OIDC_ON = !!(OIDC_ISSUER && OIDC_ID);
+var PUBLIC_URL = (process.env.JUICE_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+if (!USERS.size && !INVITE && !OIDC_ON) {
+  console.error('No users configured. Set JUICE_USERS="name:password", JUICE_INVITE_CODE and/or JUICE_OIDC_ISSUER + JUICE_OIDC_CLIENT_ID.');
   process.exit(1);
 }
 fs2.mkdirSync(MUSIC, { recursive: true });
@@ -21138,6 +21144,41 @@ function newSession(name, req) {
   );
   return token;
 }
+var oidcMeta = null;
+async function oidcConfig() {
+  if (oidcMeta && Date.now() - oidcMeta.at < 36e5) return oidcMeta.v;
+  const r = await fetch(`${OIDC_ISSUER}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(1e4) });
+  if (!r.ok) throw new Error(`provider answered ${r.status}`);
+  const v = await r.json();
+  if (!v.authorization_endpoint || !v.token_endpoint) throw new Error("provider configuration is incomplete");
+  oidcMeta = { at: Date.now(), v };
+  return v;
+}
+var b64u = (b) => b.toString("base64url");
+var oidcPending = /* @__PURE__ */ new Map();
+var oidcCodes = /* @__PURE__ */ new Map();
+var oidcSweep = () => {
+  const t = Date.now();
+  for (const [k, v] of oidcPending) if (v.exp < t) oidcPending.delete(k);
+  for (const [k, v] of oidcCodes) if (v.exp < t) oidcCodes.delete(k);
+};
+var publicBase = (req) => PUBLIC_URL || `${String(req.headers["x-forwarded-proto"] ?? "http").split(",")[0].trim()}://${String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim()}`;
+function oidcUserName(c) {
+  const cands = [c.preferred_username, c.email, c.sub].map((x) => typeof x === "string" ? x.trim().toLowerCase() : "").filter(Boolean);
+  const known = (n2) => USERS.has(n2) || !!get("SELECT name FROM users WHERE name=?", n2);
+  for (const n2 of cands) if (known(n2)) return n2;
+  const n = (cands[0] ?? "").replace(/[^a-z0-9_.@+-]/g, "");
+  if (n.length < 3 || n.length > 64) return null;
+  const total = (/* @__PURE__ */ new Set([...USERS.keys(), ...all("SELECT name FROM users").map((r) => r.name)])).size;
+  if (total >= MAX_USERS) return null;
+  run("INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?)", n, "", "sso", Date.now());
+  return n;
+}
+var ssoPage = (res, status, msg, redirect) => {
+  const esc = (x) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">${redirect ? `<meta http-equiv=refresh content="0;url=${esc(redirect)}">` : ""}<title>Juice</title><body style="font:16px system-ui;background:#0e0e12;color:#eee;display:grid;place-items:center;min-height:90vh;text-align:center"><div><h2>Juice</h2><p>${esc(msg)}</p>${redirect ? `<p><a style="color:#ff8a3d" href="${esc(redirect)}">Open Juice</a></p>` : '<p><a style="color:#ff8a3d" href="/">Back</a></p>'}</div>`);
+};
 var WRAP_TZ = process.env.JUICE_TZ || "Europe/Copenhagen";
 var wrapNow = () => process.env.JUICE_WRAPPED_NOW ? new Date(process.env.JUICE_WRAPPED_NOW) : /* @__PURE__ */ new Date();
 var wrapFmt = new Intl.DateTimeFormat("en-CA", { timeZone: WRAP_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
@@ -21662,6 +21703,87 @@ async function api(req, res, url) {
   const m = req.method ?? "GET";
   let mm0;
   if (p === "/api/health") return json(res, 200, { ok: true });
+  if (p === "/api/auth/config" && m === "GET") return json(res, 200, { oidc: OIDC_ON, name: OIDC_NAME });
+  if (OIDC_ON && (p === "/api/auth/login" || p === "/api/auth/register") && m === "POST") return json(res, 403, { error: `Sign in with ${OIDC_NAME}` });
+  if (OIDC_ON && p === "/api/auth/oidc/start" && m === "GET") {
+    try {
+      const cfg = await oidcConfig();
+      oidcSweep();
+      if (oidcPending.size > 500) return json(res, 429, { error: "too many sign-ins at once" });
+      const state = b64u(crypto.randomBytes(16)), verifier = b64u(crypto.randomBytes(32)), nonce = b64u(crypto.randomBytes(16));
+      oidcPending.set(state, { verifier, nonce, app: url.searchParams.get("app") === "1", exp: Date.now() + 10 * 6e4 });
+      const q = new URLSearchParams({
+        response_type: "code",
+        client_id: OIDC_ID,
+        redirect_uri: publicBase(req) + "/api/auth/oidc/callback",
+        scope: "openid profile email",
+        state,
+        nonce,
+        code_challenge: b64u(crypto.createHash("sha256").update(verifier).digest()),
+        code_challenge_method: "S256"
+      });
+      res.writeHead(302, { Location: cfg.authorization_endpoint + (String(cfg.authorization_endpoint).includes("?") ? "&" : "?") + q, "Cache-Control": "no-store" });
+      return res.end();
+    } catch (e) {
+      console.warn("sso start:", e.message);
+      return ssoPage(res, 502, `Cannot reach ${OIDC_NAME} right now.`);
+    }
+  }
+  if (OIDC_ON && p === "/api/auth/oidc/callback" && m === "GET") {
+    const state = url.searchParams.get("state") ?? "";
+    const st = oidcPending.get(state);
+    oidcPending.delete(state);
+    if (!st || st.exp < Date.now()) return ssoPage(res, 400, "This sign-in took too long or was already used. Please try again.");
+    if (url.searchParams.get("error") || !url.searchParams.get("code")) return ssoPage(res, 403, `${OIDC_NAME} did not let you in.`);
+    try {
+      const cfg = await oidcConfig();
+      const tr = await fetch(cfg.token_endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        signal: AbortSignal.timeout(15e3),
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: url.searchParams.get("code"),
+          redirect_uri: publicBase(req) + "/api/auth/oidc/callback",
+          client_id: OIDC_ID,
+          code_verifier: st.verifier,
+          ...OIDC_SECRET ? { client_secret: OIDC_SECRET } : {}
+        })
+      });
+      const tok = await tr.json().catch(() => ({}));
+      if (!tr.ok || !tok.id_token) throw new Error(`token endpoint: ${tr.status} ${tok.error ?? ""}`);
+      const idc = JSON.parse(Buffer.from(String(tok.id_token).split(".")[1] ?? "", "base64url").toString("utf8"));
+      const aud = [].concat(idc.aud ?? []);
+      if (String(idc.iss ?? "").replace(/\/+$/, "") !== OIDC_ISSUER || !aud.includes(OIDC_ID) || idc.nonce !== st.nonce || idc.exp && idc.exp * 1e3 < Date.now())
+        throw new Error("id_token does not match this sign-in");
+      let claims = idc;
+      if (cfg.userinfo_endpoint && tok.access_token) {
+        try {
+          const ui = await fetch(cfg.userinfo_endpoint, { headers: { Authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(1e4) });
+          if (ui.ok) claims = { ...idc, ...await ui.json() };
+        } catch {
+        }
+      }
+      const name = oidcUserName(claims);
+      if (!name) return ssoPage(res, 403, "There is no Juice account for you (or the server is full).");
+      oidcSweep();
+      const code = b64u(crypto.randomBytes(24));
+      oidcCodes.set(code, { token: newSession(name, req), name, exp: Date.now() + 6e4 });
+      if (st.app) return ssoPage(res, 200, "Signed in. Going back to the app\u2026", `dk.maidev.juice://sso?code=${code}`);
+      res.writeHead(302, { Location: `/?sso=${code}`, "Cache-Control": "no-store" });
+      return res.end();
+    } catch (e) {
+      console.warn("sso callback:", e.message);
+      return ssoPage(res, 502, "Sign-in failed. Please try again.");
+    }
+  }
+  if (OIDC_ON && p === "/api/auth/oidc/exchange" && m === "POST") {
+    const { code = "" } = await readJson(req);
+    const c = oidcCodes.get(String(code));
+    oidcCodes.delete(String(code));
+    if (!c || c.exp < Date.now()) return json(res, 400, { error: "sign-in expired, try again" });
+    return json(res, 200, { token: c.token, user: { name: c.name } });
+  }
   if (p === "/api/auth/login" && m === "POST") {
     const ip = clientIp(req);
     const f = fails.get(ip);
@@ -21709,6 +21831,7 @@ async function api(req, res, url) {
     return h?.startsWith("Bearer ") ? h.slice(7) : url.searchParams.get("token") ?? "";
   };
   if (p === "/api/auth/password" && m === "POST") {
+    if (OIDC_ON) return json(res, 403, { error: `Passwords are managed in ${OIDC_NAME}` });
     const { current = "", next = "" } = await readJson(req);
     const ip = clientIp(req), f = fails.get("pw:" + user);
     if (f && f.n >= 10 && Date.now() - f.t < 10 * 6e4) return json(res, 429, { error: "too many attempts, try later" });
@@ -22043,7 +22166,7 @@ var server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0;
-server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(",") || "-"} signup=${INVITE ? "on" : "off"} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : "db only"}`));
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(",") || "-"} signup=${OIDC_ON ? "sso" : INVITE ? "on" : "off"} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : "db only"}`));
 rescan().catch(console.error);
 setInterval(() => rescan().catch(console.error), 15 * 6e4);
 /*! Bundled license information:

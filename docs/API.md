@@ -6,6 +6,10 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/api/auth/login` | body `{username,password}` → `{token,user:{name}}`; `401` if wrong |
+| GET | `/api/auth/config` | public: `{oidc,name}` – `oidc:true` means sign-in goes through single sign-on (Authentik) and password login/sign-up/password change answer `403` |
+| GET | `/api/auth/oidc/start[?app=1]` | public: redirects to the provider (PKCE); `app=1` = the Android app, the return goes to `dk.maidev.juice://sso?code=…` |
+| GET | `/api/auth/oidc/callback` | the provider sends the browser back here; creates the session and redirects to `/?sso=<one-time code>` |
+| POST | `/api/auth/oidc/exchange` | body `{code}` → `{token,user:{name}}`; the code works once, for 60 s |
 | GET | `/api/tracks` | → `[{id,title,artist,artists[],producers[],album,duration,year?,date?,genre?,trackNo?,discNo?,hasCover?,uploadedBy,added,lufs?,rev?}]` (`lufs` = measured loudness, `rev` set once tags/cover were edited) |
 | GET | `/api/tracks/:id/stream` | audio with HTTP **Range** support |
 | GET | `/api/tracks/:id/cover` | image |

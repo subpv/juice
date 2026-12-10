@@ -55,6 +55,21 @@ Notes
 - Android / Windows / Fedora apps: enter `https://juice.maidev.dk`, then sign in or "Create account with invite code".
 - Backups: snapshot the `music` and `data` datasets.
 
+## Sign in with Authentik (optional)
+With this switched on, **passwords, sign-up and "change password" are gone**: only people Authentik lets in can use Juice (the Authentik application's policy/group decides who). Don't switch it on before it works – you'd lock yourself out (remove the three variables again and restart to get password login back).
+
+1. In Authentik: *Applications → Create with Provider* → name `Juice`, provider type **OAuth2/OpenID**.
+   - Client type: **Public** (Juice uses PKCE, no secret needed) – or Confidential and put the secret into `JUICE_OIDC_CLIENT_SECRET`.
+   - Redirect URI (strict): `https://juice.maidev.dk/api/auth/oidc/callback`
+   - Scopes: `openid`, `profile`, `email`. Issuer mode: *Each provider has a different issuer* (default).
+   - Copy the **Client ID** and the **OpenID Configuration Issuer** (looks like `https://auth.example.com/application/o/juice/`).
+2. In the TrueNAS app add the environment variables:
+   - `JUICE_OIDC_ISSUER` = the issuer URL, `JUICE_OIDC_CLIENT_ID` = the client id
+   - optional: `JUICE_OIDC_CLIENT_SECRET`, `JUICE_OIDC_NAME` (button text, default `Authentik`), `JUICE_PUBLIC_URL=https://juice.maidev.dk` (only if the redirect address is not detected right)
+3. Restart the app. The login screen now shows only "Sign in with Authentik".
+
+Which Juice account? The server looks at the Authentik username and e-mail: if one of them is an existing Juice name (e.g. `marlo@maidev.dk`), that account – with its playlists and history – is used. Otherwise a new account is created (as long as `JUICE_MAX_USERS` has room). The Juice server must be able to reach the Authentik address itself. Signing out of Juice does not sign you out of Authentik.
+
 ## Security notes (private use)
 - Everything except the login screen needs an account: track list, streaming, covers, uploads, playlists.
 - Joining needs the invite code **and** a free slot (`JUICE_MAX_USERS`). After your friend has joined, remove `JUICE_INVITE_CODE`

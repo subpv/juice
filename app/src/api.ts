@@ -57,6 +57,25 @@ export async function login(serverUrl: string, username: string, password: strin
   return { mode: 'server', serverUrl: base, token, user: user?.name ?? username };
 }
 
+export interface AuthConfig { oidc: boolean; name: string }
+/** Does this server use single sign-on? null = could not ask (wrong address, offline) */
+export async function authConfig(serverUrl: string): Promise<AuthConfig | null> {
+  try {
+    const r = await fetch(`${clean(serverUrl)}/api/auth/config`, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return null;
+    const b = await r.json();
+    return { oidc: !!b.oidc, name: String(b.name || 'Single sign-on') };
+  } catch { return null; }
+}
+export const ssoStartUrl = (serverUrl: string, app: boolean) => `${clean(serverUrl)}/api/auth/oidc/start${app ? '?app=1' : ''}`;
+export async function ssoExchange(serverUrl: string, code: string): Promise<Session> {
+  const base = clean(serverUrl);
+  const res = await fetch(`${base}/api/auth/oidc/exchange`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `Server answered ${res.status}`);
+  return { mode: 'server', serverUrl: base, token: body.token, user: body.user?.name };
+}
+
 export async function register(serverUrl: string, username: string, password: string, inviteCode: string): Promise<Session> {
   const base = clean(serverUrl);
   const res = await fetch(`${base}/api/auth/register`, {

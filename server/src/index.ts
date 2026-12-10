@@ -39,8 +39,15 @@ for (const e of (process.env.JUICE_USERS ?? '').split(';').map((s) => s.trim()).
 const INVITE = process.env.JUICE_INVITE_CODE ?? '';
 // Hard cap on accounts (env users + signed-up users). Even a leaked invite code can't create more.
 const MAX_USERS = Number(process.env.JUICE_MAX_USERS) > 0 ? Number(process.env.JUICE_MAX_USERS) : 5;
-if (!USERS.size && !INVITE) {
-  console.error('No users configured. Set JUICE_USERS="name:password" and/or JUICE_INVITE_CODE.');
+// Single sign-on (OpenID Connect, e.g. Authentik). When set, passwords and sign-up are switched off: the provider decides who gets in.
+const OIDC_ISSUER = (process.env.JUICE_OIDC_ISSUER ?? '').trim().replace(/\/+$/, '');
+const OIDC_ID = (process.env.JUICE_OIDC_CLIENT_ID ?? '').trim();
+const OIDC_SECRET = (process.env.JUICE_OIDC_CLIENT_SECRET ?? '').trim(); // optional: a public client with PKCE works without it
+const OIDC_NAME = process.env.JUICE_OIDC_NAME || 'Authentik';
+const OIDC_ON = !!(OIDC_ISSUER && OIDC_ID);
+const PUBLIC_URL = (process.env.JUICE_PUBLIC_URL ?? '').trim().replace(/\/+$/, ''); // e.g. https://juice.maidev.dk (else taken from the request)
+if (!USERS.size && !INVITE && !OIDC_ON) {
+  console.error('No users configured. Set JUICE_USERS="name:password", JUICE_INVITE_CODE and/or JUICE_OIDC_ISSUER + JUICE_OIDC_CLIENT_ID.');
   process.exit(1);
 }
 
@@ -423,6 +430,40 @@ function newSession(name: string, req?: Req) {
     req ? deviceName(String(req.headers['user-agent'] ?? '')) : null, req ? clientIp(req) : null, Date.now());
   return token;
 }
+
+// ---- Single sign-on (OpenID Connect + PKCE) ----
+let oidcMeta: { at: number; v: any } | null = null;
+async function oidcConfig() {
+  if (oidcMeta && Date.now() - oidcMeta.at < 3600e3) return oidcMeta.v;
+  const r = await fetch(`${OIDC_ISSUER}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error(`provider answered ${r.status}`);
+  const v = await r.json();
+  if (!v.authorization_endpoint || !v.token_endpoint) throw new Error('provider configuration is incomplete');
+  oidcMeta = { at: Date.now(), v };
+  return v;
+}
+const b64u = (b: Buffer) => b.toString('base64url');
+const oidcPending = new Map<string, { verifier: string; nonce: string; app: boolean; exp: number }>();
+const oidcCodes = new Map<string, { token: string; name: string; exp: number }>(); // one-time codes the page/app swaps for the real session token
+const oidcSweep = () => { const t = Date.now(); for (const [k, v] of oidcPending) if (v.exp < t) oidcPending.delete(k); for (const [k, v] of oidcCodes) if (v.exp < t) oidcCodes.delete(k); };
+const publicBase = (req: Req) => PUBLIC_URL || `${String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim()}://${String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim()}`;
+/** Which Juice account does this sign-in belong to? An existing name (username or e-mail from the provider) keeps its playlists and history; a new person gets an account if there is room. */
+function oidcUserName(c: Record<string, any>): string | null {
+  const cands = [c.preferred_username, c.email, c.sub].map((x) => (typeof x === 'string' ? x.trim().toLowerCase() : '')).filter(Boolean);
+  const known = (n: string) => USERS.has(n) || !!get('SELECT name FROM users WHERE name=?', n);
+  for (const n of cands) if (known(n)) return n;
+  const n = (cands[0] ?? '').replace(/[^a-z0-9_.@+-]/g, '');
+  if (n.length < 3 || n.length > 64) return null;
+  const total = new Set([...USERS.keys(), ...all('SELECT name FROM users').map((r) => r.name as string)]).size;
+  if (total >= MAX_USERS) return null;
+  run('INSERT INTO users(name,salt,hash,created) VALUES(?,?,?,?)', n, '', 'sso', Date.now());
+  return n;
+}
+const ssoPage = (res: http.ServerResponse, status: number, msg: string, redirect?: string) => {
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">${redirect ? `<meta http-equiv=refresh content="0;url=${esc(redirect)}">` : ''}<title>Juice</title><body style="font:16px system-ui;background:#0e0e12;color:#eee;display:grid;place-items:center;min-height:90vh;text-align:center"><div><h2>Juice</h2><p>${esc(msg)}</p>${redirect ? `<p><a style="color:#ff8a3d" href="${esc(redirect)}">Open Juice</a></p>` : '<p><a style="color:#ff8a3d" href="/">Back</a></p>'}</div>`);
+};
 
 // ---- Wrapped: a look back at the year, visible only in December (it drops on 1 Dec and is gone on 1 Jan) ----
 const WRAP_TZ = process.env.JUICE_TZ || 'Europe/Copenhagen';
@@ -808,6 +849,70 @@ async function api(req: Req, res: Res, url: URL) {
 
   if (p === '/api/health') return json(res, 200, { ok: true });
 
+  if (p === '/api/auth/config' && m === 'GET') return json(res, 200, { oidc: OIDC_ON, name: OIDC_NAME });
+  if (OIDC_ON && (p === '/api/auth/login' || p === '/api/auth/register') && m === 'POST') return json(res, 403, { error: `Sign in with ${OIDC_NAME}` });
+
+  if (OIDC_ON && p === '/api/auth/oidc/start' && m === 'GET') {
+    try {
+      const cfg = await oidcConfig();
+      oidcSweep();
+      if (oidcPending.size > 500) return json(res, 429, { error: 'too many sign-ins at once' });
+      const state = b64u(crypto.randomBytes(16)), verifier = b64u(crypto.randomBytes(32)), nonce = b64u(crypto.randomBytes(16));
+      oidcPending.set(state, { verifier, nonce, app: url.searchParams.get('app') === '1', exp: Date.now() + 10 * 60e3 });
+      const q = new URLSearchParams({
+        response_type: 'code', client_id: OIDC_ID, redirect_uri: publicBase(req) + '/api/auth/oidc/callback', scope: 'openid profile email',
+        state, nonce, code_challenge: b64u(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256',
+      });
+      res.writeHead(302, { Location: cfg.authorization_endpoint + (String(cfg.authorization_endpoint).includes('?') ? '&' : '?') + q, 'Cache-Control': 'no-store' });
+      return res.end();
+    } catch (e) { console.warn('sso start:', (e as Error).message); return ssoPage(res, 502, `Cannot reach ${OIDC_NAME} right now.`); }
+  }
+
+  if (OIDC_ON && p === '/api/auth/oidc/callback' && m === 'GET') {
+    const state = url.searchParams.get('state') ?? '';
+    const st = oidcPending.get(state);
+    oidcPending.delete(state);
+    if (!st || st.exp < Date.now()) return ssoPage(res, 400, 'This sign-in took too long or was already used. Please try again.');
+    if (url.searchParams.get('error') || !url.searchParams.get('code')) return ssoPage(res, 403, `${OIDC_NAME} did not let you in.`);
+    try {
+      const cfg = await oidcConfig();
+      const tr = await fetch(cfg.token_endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(15000),
+        body: new URLSearchParams({
+          grant_type: 'authorization_code', code: url.searchParams.get('code')!, redirect_uri: publicBase(req) + '/api/auth/oidc/callback',
+          client_id: OIDC_ID, code_verifier: st.verifier, ...(OIDC_SECRET ? { client_secret: OIDC_SECRET } : {}),
+        }),
+      });
+      const tok: any = await tr.json().catch(() => ({}));
+      if (!tr.ok || !tok.id_token) throw new Error(`token endpoint: ${tr.status} ${tok.error ?? ''}`);
+      // the id_token came straight from the provider over TLS, so its contents are trusted; still check who it is for
+      const idc = JSON.parse(Buffer.from(String(tok.id_token).split('.')[1] ?? '', 'base64url').toString('utf8'));
+      const aud = ([] as string[]).concat(idc.aud ?? []);
+      if (String(idc.iss ?? '').replace(/\/+$/, '') !== OIDC_ISSUER || !aud.includes(OIDC_ID) || idc.nonce !== st.nonce || (idc.exp && idc.exp * 1000 < Date.now()))
+        throw new Error('id_token does not match this sign-in');
+      let claims: Record<string, any> = idc;
+      if (cfg.userinfo_endpoint && tok.access_token) {
+        try { const ui = await fetch(cfg.userinfo_endpoint, { headers: { Authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(10000) }); if (ui.ok) claims = { ...idc, ...(await ui.json()) }; } catch { /* the id_token alone is enough */ }
+      }
+      const name = oidcUserName(claims);
+      if (!name) return ssoPage(res, 403, 'There is no Juice account for you (or the server is full).');
+      oidcSweep();
+      const code = b64u(crypto.randomBytes(24));
+      oidcCodes.set(code, { token: newSession(name, req), name, exp: Date.now() + 60e3 });
+      if (st.app) return ssoPage(res, 200, 'Signed in. Going back to the app…', `dk.maidev.juice://sso?code=${code}`);
+      res.writeHead(302, { Location: `/?sso=${code}`, 'Cache-Control': 'no-store' });
+      return res.end();
+    } catch (e) { console.warn('sso callback:', (e as Error).message); return ssoPage(res, 502, 'Sign-in failed. Please try again.'); }
+  }
+
+  if (OIDC_ON && p === '/api/auth/oidc/exchange' && m === 'POST') {
+    const { code = '' } = await readJson(req);
+    const c = oidcCodes.get(String(code));
+    oidcCodes.delete(String(code));
+    if (!c || c.exp < Date.now()) return json(res, 400, { error: 'sign-in expired, try again' });
+    return json(res, 200, { token: c.token, user: { name: c.name } });
+  }
+
   if (p === '/api/auth/login' && m === 'POST') {
     const ip = clientIp(req);
     const f = fails.get(ip);
@@ -856,6 +961,7 @@ async function api(req: Req, res: Res, url: URL) {
 
   const myToken = () => { const h = req.headers.authorization; return h?.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token') ?? ''; };
   if (p === '/api/auth/password' && m === 'POST') {
+    if (OIDC_ON) return json(res, 403, { error: `Passwords are managed in ${OIDC_NAME}` });
     const { current = '', next = '' } = await readJson(req);
     const ip = clientIp(req), f = fails.get('pw:' + user);
     if (f && f.n >= 10 && Date.now() - f.t < 10 * 60e3) return json(res, 429, { error: 'too many attempts, try later' });
@@ -1158,7 +1264,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0; // large uploads
-server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${INVITE ? 'on' : 'off'} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : 'db only'}`));
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(',') || '-'} signup=${OIDC_ON ? 'sso' : INVITE ? 'on' : 'off'} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : 'db only'}`));
 
 rescan().catch(console.error);
 setInterval(() => rescan().catch(console.error), 15 * 60e3);

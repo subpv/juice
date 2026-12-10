@@ -5,7 +5,7 @@ import {
   createPlaylist, deletePlaylist, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout, account, artistImg,
 } from './store';
-import { DEFAULT_SERVER, login, register, type Device } from './api';
+import { DEFAULT_SERVER, authConfig, login, register, ssoStartUrl, type AuthConfig, type Device } from './api';
 import { computed, signal } from '@preact/signals';
 declare const __APP_VERSION__: string;
 import { readTags } from './tags';
@@ -290,7 +290,7 @@ async function changePassword() {
   catch (e) { showToast((e as Error).message); }
 }
 function Devices() {
-  useEffect(() => { loadDevices(); }, []);
+  useEffect(() => { loadDevices(); if (session.value) authConfig(session.value.serverUrl).then((c) => { authCfg.value = c; }); }, []);
   const list = devices.value;
   return (
     <div class="panel">
@@ -304,7 +304,7 @@ function Devices() {
         </div>
       ))}
       <div class="row">
-        <button class="pill ghost" onClick={changePassword}>Change password</button>
+        {!authCfg.value?.oidc && <button class="pill ghost" onClick={changePassword}>Change password</button>}
         {(list?.length ?? 0) > 1 && <button class="pill ghost danger" onClick={async () => {
           if (await askConfirm({ title: 'Sign out everywhere else?', message: 'Every other phone and computer will have to sign in again.', ok: 'Sign out', danger: true })) { await account().signOutOthers().catch(() => {}); loadDevices(); showToast('Signed out everywhere else'); }
         }}>Sign out everywhere else</button>}
@@ -398,30 +398,58 @@ const showPw = signal(false);
 const busy = signal(false), loginErr = signal(''), url = signal(''), pw = signal(''), user = signal(''), invite = signal(''), signup = signal(false);
 // opened from the server's own page (browser, desktop app): leaving the address empty means "this server"; the Android app has to be told once
 const SAME_ORIGIN = DEFAULT_SERVER === location.origin;
+const authCfg = signal<AuthConfig | null>(null);
+const isNative = () => !!(window as any).Capacitor?.isNativePlatform?.();
 export function Login() {
+  const server = () => url.value.trim().replace(/\/+$/, '') || (SAME_ORIGIN ? DEFAULT_SERVER : '');
+  // ask the server how people sign in (single sign-on or password); on the Android app that is possible once an address is typed
+  useEffect(() => {
+    const s = server();
+    if (!/^https?:\/\/.+\..+|^https?:\/\/localhost/.test(s)) { authCfg.value = null; return; }
+    let live = true;
+    const t = setTimeout(() => authConfig(s).then((c) => { if (live) authCfg.value = c; }), 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [url.value]);
+  const sso = async () => {
+    const s = server();
+    if (!s) { loginErr.value = 'Enter the server address first'; return; }
+    loginErr.value = '';
+    if (isNative()) {
+      localStorage.setItem('juice.ssoServer', s);
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.open({ url: ssoStartUrl(s, true) });
+    } else location.href = ssoStartUrl(s, false);
+  };
   const submit = async (e: Event) => {
     e.preventDefault();
     busy.value = true; loginErr.value = '';
-    const server = url.value.trim().replace(/\/+$/, '') || (SAME_ORIGIN ? DEFAULT_SERVER : '');
-    try { startSession(signup.value ? await register(server, user.value.trim(), pw.value, invite.value) : await login(server, user.value.trim(), pw.value)); }
+    const s = server();
+    try { startSession(signup.value ? await register(s, user.value.trim(), pw.value, invite.value) : await login(s, user.value.trim(), pw.value)); }
     catch (err) { loginErr.value = (err as Error).message === 'Failed to fetch' ? 'Cannot reach server' : (err as Error).message; }
     finally { busy.value = false; }
   };
+  const single = authCfg.value?.oidc;
   return (
     <div class="login">
       <img src="/favicon.svg" alt="" width="96" height="96" />
       <h1>Juice</h1>
       <p class="muted">Your music, your server.</p>
-      <form onSubmit={submit}>
-        <label>Server<input type="url" required={!SAME_ORIGIN} placeholder={SAME_ORIGIN ? location.host : 'https://your-server'} autocapitalize="none" value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>
-        <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
-        <label>Password<input type={showPw.value ? 'text' : 'password'} required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} />
-          <button type="button" class="link small showpw" onClick={() => (showPw.value = !showPw.value)}>{showPw.value ? 'Hide password' : 'Show password'}</button></label>
-        {signup.value && <label>Invite code<input required autocomplete="off" autocapitalize="none" value={invite.value} onInput={(e) => (invite.value = (e.target as HTMLInputElement).value)} /></label>}
+      <form onSubmit={single ? (e) => { e.preventDefault(); sso(); } : submit}>
+        {!(single && SAME_ORIGIN) && <label>Server<input type="url" required={!SAME_ORIGIN} placeholder={SAME_ORIGIN ? location.host : 'https://your-server'} autocapitalize="none" value={url.value} onInput={(e) => (url.value = (e.target as HTMLInputElement).value)} /></label>}
+        {single ? (
+          <button class="pill big" disabled={busy.value}>{busy.value ? 'Signing you in…' : `Sign in with ${authCfg.value!.name}`}</button>
+        ) : (
+          <>
+            <label>Username<input required autocomplete="username" autocapitalize="none" value={user.value} onInput={(e) => (user.value = (e.target as HTMLInputElement).value)} /></label>
+            <label>Password<input type={showPw.value ? 'text' : 'password'} required autocomplete={signup.value ? 'new-password' : 'current-password'} minLength={signup.value ? 8 : undefined} value={pw.value} onInput={(e) => (pw.value = (e.target as HTMLInputElement).value)} />
+              <button type="button" class="link small showpw" onClick={() => (showPw.value = !showPw.value)}>{showPw.value ? 'Hide password' : 'Show password'}</button></label>
+            {signup.value && <label>Invite code<input required autocomplete="off" autocapitalize="none" value={invite.value} onInput={(e) => (invite.value = (e.target as HTMLInputElement).value)} /></label>}
+          </>
+        )}
         {loginErr.value && <p class="err">{loginErr.value}</p>}
-        <button class="pill big" disabled={busy.value}>{busy.value ? 'Please wait…' : signup.value ? 'Create account' : 'Sign in'}</button>
+        {!single && <button class="pill big" disabled={busy.value}>{busy.value ? 'Please wait…' : signup.value ? 'Create account' : 'Sign in'}</button>}
       </form>
-      <button class="link" onClick={() => { signup.value = !signup.value; loginErr.value = ''; }}>{signup.value ? 'I already have an account' : 'Create account with invite code'}</button>
+      {!single && <button class="link" onClick={() => { signup.value = !signup.value; loginErr.value = ''; }}>{signup.value ? 'I already have an account' : 'Create account with invite code'}</button>}
     </div>
   );
 }
