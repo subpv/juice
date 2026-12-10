@@ -499,8 +499,12 @@ img{-webkit-user-drag:none;user-drag:none}
   .card .title{font-size:15px}
 }
 @media (min-width:1500px){.main>*{max-width:1320px;margin-left:auto;margin-right:auto}}
+/* thin dark scrollbars only with a mouse: on phones a styled scrollbar takes 10 dp of width from the
+   scrolling page but not from the swipe pictures (overflow:hidden), so cards grew while swiping */
+@media (hover:hover) and (pointer:fine){
 html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 *::-webkit-scrollbar{width:10px;height:10px}*::-webkit-scrollbar-thumb{background:#3a3a46;border-radius:8px;border:2px solid transparent;background-clip:content-box}*::-webkit-scrollbar-track{background:transparent}
+}
 .desktop-app,.desktop-app *{-webkit-user-select:none;user-select:none}
 .desktop-app input,.desktop-app textarea{-webkit-user-select:text;user-select:text}
 
