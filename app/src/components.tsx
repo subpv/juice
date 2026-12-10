@@ -166,6 +166,7 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
 
 // a page that slides in next to the current one keeps showing the tab that was active when it started (no fading, it switches once the page has arrived)
 export const LibCur = createContext<string | null>(null);
+export const holdTab = signal<string | null>(null); // after a swipe: the old tab stays lit until the new page has slid in
 export const LibTabs = () => {
   const frozen = useContext(LibCur);
   const cur = frozen ?? view.value.name;

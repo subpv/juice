@@ -1,6 +1,6 @@
 import { h, render } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { LibCur, PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
+import { LibCur, holdTab, PlayerBar, Sheet, closeNow, nowOpen, sheetTrack } from './components';
 import { QueuePanel, queueOpen } from './queue';
 import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
@@ -33,17 +33,40 @@ const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name ==
 const PEEK: Record<string, () => any> = { songs: () => h(Songs, null), albums: () => h(Albums, null), artists: () => h(Artists, null), playlists: () => h(Playlists, null), audiobooks: () => h(Audiobooks, null) };
 let peek: { el: HTMLElement; n: number; side: number; w: number } | null = null;
 const peekAt = (dx: number) => peek ? peek.side * peek.w + dx * 0.85 : 0;
+// one tab bar only: the sliding copies of pages are cut off above the bar's lower edge, so the real page's bar (which stays put) shows through
+const barBand = (m: HTMLElement) => {
+  const b = m.querySelector('.libseg') as HTMLElement | null;
+  if (!b) return 0;
+  const r = m.getBoundingClientRect(), br = b.getBoundingClientRect();
+  const hgt = br.bottom - r.top + 6;
+  return br.height > 0 && br.bottom > r.top ? hgt : 0;
+};
+/** a picture of the current page that can slide away while the real page (and its tab bar) stays where it is */
+const makeGhost = (main: HTMLElement, clip: boolean) => {
+  const r = main.getBoundingClientRect();
+  const g = main.cloneNode(true) as HTMLElement;
+  g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
+  Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
+  if (clip) { const band = barBand(main); if (band) g.style.clipPath = `inset(${band}px 0 0 0)`; }
+  document.body.appendChild(g);
+  g.scrollTop = main.scrollTop;
+  return g;
+};
+let handGhost: HTMLElement | null = null; // the dragged picture, handed over to the page switch when a swipe is let go
 const dropPeek = () => { if (!peek) return; const el = peek.el; peek = null; render(null, el); el.remove(); };
 const showPeek = (n: number, side: number, m: HTMLElement) => {
   if (peek && peek.n === n) return;
   dropPeek();
   const r = m.getBoundingClientRect(), el = document.createElement('div');
   el.className = 'main pageghost tabswitch'; el.setAttribute('aria-hidden', 'true');
-  Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', background: 'var(--bg)', willChange: 'transform' });
+  Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '3', animation: 'none', translate: 'none', willChange: 'transform' });
+  const band = barBand(m);
+  if (band) el.style.clipPath = `inset(${band}px 0 0 0)`;
   document.body.appendChild(el);
   render(h(LibCur.Provider, { value: view.value.name }, PEEK[LIB[n]]()), el);
   peek = { el, n, side, w: r.width };
 };
+let holdT: ReturnType<typeof setTimeout> | undefined;
 let rigid = false; // a swipe was let go with the neighbour page dragged in: the old page then leaves exactly as fast as that one arrives (no gaps, no wobble)
 let dragX = 0; // how far the finger had already pulled the page when it was let go: the card flies on from there
 let navDir = 0, lastKey = '', lastIdx = -1, lastColl = false;
@@ -56,27 +79,23 @@ view.subscribe((v) => {
   if (coll && !oldColl) navDir = 1;
   if (!coll && oldColl) navDir = -1;
   if (!navDir) return;
-  const main = document.querySelector('.main') as HTMLElement | null;
+  const main = document.querySelector('.main:not(.pageghost)') as HTMLElement | null;
   if (!main || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const dir = navDir;
-  const r = main.getBoundingClientRect();
-  const g = main.cloneNode(true) as HTMLElement;
-  g.className = 'main pageghost'; g.setAttribute('aria-hidden', 'true');
-  Object.assign(g.style, { position: 'fixed', left: r.left - dragX + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', background: 'var(--bg)', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
-  document.body.appendChild(g);
-  g.scrollTop = main.scrollTop;
-  // like a card swiped away: the old page flies off sideways with a little tilt while the next one is already there and settles in
+  const g = handGhost ?? makeGhost(main, LIB.includes(oldKey) && LIB.includes(k));
+  handGhost = null;
+  // like a card swiped away: the old page flies off sideways while the next one is already there and settles in
   const from = dragX; dragX = 0;
-  const wide = innerWidth > 800; // on a big screen a tilting full-window card would be too much: a short, calm slide instead
-  const tilt = 0, far = wide ? 14 : 112;
+  const wide = innerWidth > 800; // on a big screen: a short, calm slide instead
+  const far = wide ? 14 : 112;
   const stick = rigid; rigid = false;
   const an = g.animate(stick ? [
     { transform: `translateX(${from}px)` },
     { transform: `translateX(${-dir * 100}%)` },
   ] : [
-    { transform: `translateX(${from}px) rotate(${(from / r.width) * tilt}deg)`, opacity: 1 },
-    { transform: `translateX(${-dir * far}%) rotate(${-dir * tilt}deg)`, opacity: wide ? 0 : 0.2, offset: 0.8 },
-    { transform: `translateX(${-dir * (far + 8)}%) rotate(0deg)`, opacity: 0 },
+    { transform: `translateX(${from}px)`, opacity: 1 },
+    { transform: `translateX(${-dir * far}%)`, opacity: wide ? 0 : 0.2, offset: 0.8 },
+    { transform: `translateX(${-dir * (far + 8)}%)`, opacity: 0 },
   ], { duration: wide ? 170 : 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' });
   an.onfinish = an.oncancel = () => g.remove();
 });
@@ -199,7 +218,8 @@ export function App() {
   }, []);
   useEffect(() => {
     let s: { x: number; y: number; row: boolean; mode: '' | 'x' | 'n'; lx: number; lt: number; v: number } | null = null;
-    const main = () => document.querySelector('.main') as HTMLElement | null;
+    const main = () => document.querySelector('.main:not(.pageghost)') as HTMLElement | null;
+    let dg: HTMLElement | null = null;
     const down = (e: PointerEvent) => {
       const el = e.target as HTMLElement;
       s = e.pointerType === 'mouse' || !LIB.includes(view.value.name) || e.clientX < 28 || el.closest('input,textarea,.chips,.scrubber,.shelf-row,.sheet,.queue,.nowplaying,.dlg,.dlg-scrim,.scrim')
@@ -218,26 +238,30 @@ export function App() {
       if (s.mode !== 'x' || !m) return;
       const blocked = (dx < 0 && i >= LIB.length - 1) || (dx > 0 && i <= 0); // nothing further that way: rubber-band only
       if (blocked) dropPeek(); else { showPeek(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1, m); if (peek) peek.el.style.transform = `translateX(${peekAt(dx)}px)`; }
-      m.style.transition = 'none';
-      m.style.translate = `${dx * (blocked ? 0.18 : 0.85)}px 0`;
+      if (!dg) { dg = makeGhost(m, true); m.classList.add('dragging'); } // the real page stays put (one tab bar); its picture follows the finger
+      dg.style.transform = `translateX(${dx * (blocked ? 0.18 : 0.85)}px)`;
     };
     const up = (e: PointerEvent) => {
       const st = s; s = null;
       const m = main();
-      if (!st || st.mode !== 'x' || !m) { dropPeek(); return; }
+      if (!st || st.mode !== 'x' || !m) { dropPeek(); if (dg) { dg.remove(); dg = null; } m?.classList.remove('dragging'); return; }
       const dx = e.clientX - st.x;
       const i = LIB.indexOf(view.value.name), n = i + (dx < 0 ? 1 : -1);
       const flick = Math.abs(dx) > 28 && Math.abs(st.v) > 0.55 && Math.sign(st.v) === Math.sign(dx); // a quick flick counts even over a short distance
       if (!(Math.abs(dx) >= 70 || flick) || n < 0 || n >= LIB.length) {
-        m.style.transition = 'translate .28s var(--ease)'; m.style.translate = '';
+        const g0 = dg; dg = null;
+        if (g0) { const a = g0.animate([{ transform: g0.style.transform }, { transform: 'translateX(0)' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { g0.remove(); m.classList.remove('dragging'); }; }
+        else m.classList.remove('dragging');
         if (peek) { const pk = peek; peek = null; const a = pk.el.animate([{ transform: `translateX(${pk.side * pk.w + dx * 0.85}px)` }, { transform: `translateX(${pk.side * pk.w}px)` }], { duration: 280, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { render(null, pk.el); pk.el.remove(); }; }
         return;
       }
       buzz(8);
       const hadPeek = !!peek;
       if (peek) { const pk = peek; peek = null; const a = pk.el.animate([{ transform: `translateX(${pk.side * pk.w + dx * 0.85}px)` }, { transform: 'translateX(0)' }], { duration: 190, easing: 'cubic-bezier(.3,.7,.25,1)', fill: 'forwards' }); a.onfinish = a.oncancel = () => { render(null, pk.el); pk.el.remove(); }; }
-      dragX = dx * 0.85; rigid = !!hadPeek;
+      dragX = dx * 0.85; rigid = !!hadPeek; handGhost = dg; dg = null;
+      if (hadPeek) { holdTab.value = view.value.name; clearTimeout(holdT); holdT = setTimeout(() => (holdTab.value = null), 200); }
       view.value = { name: LIB[n] } as never; // switches at once; the page that was dragged flies on as a ghost (see view.subscribe)
+      if (handGhost) { handGhost.remove(); handGhost = null; } // not taken (no animation wanted)
     };
     addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
     return () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
@@ -281,6 +305,7 @@ export function App() {
       </nav>
       {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
+      <LibCur.Provider value={holdTab.value}>
       <main class={'main' + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
         {v.name === 'home' && <Home />}
         {v.name === 'songs' && <Songs />}
@@ -295,6 +320,7 @@ export function App() {
         {v.name === 'autolyrics' && <AutoLyricsTool />}
         {v.name === 'collection' && <Collection />}
       </main>
+      </LibCur.Provider>
       {update.value && (
         <div class="updatebar">
           <div class="ub-text">
