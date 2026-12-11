@@ -301,8 +301,13 @@ class Player {
     // A pause is always respected (you, a headset, or another app such as YouTube taking over the sound).
     a.addEventListener('pause', () => { if (!live()) return; this.playing.value = false; this.persist(); const c = this.current.value; if (c?.audiobook && !a.ended) savePosition(c, a.currentTime); });
     a.addEventListener('ended', () => { if (!live()) return; const c = this.current.value; if (c?.audiobook) savePosition(c, c.duration); this.next(true); });
+    a.addEventListener('playing', () => { if (live()) this.fails = 0; });
     a.addEventListener('error', () => {
       if (!live()) return;
+      const c = this.current.value;
+      if (c && !isDownloaded(c.id)) this.streamDead = Date.now(); // the phone may say "online" without the server being reachable
+      // Several songs in a row failed (e.g. no connection): stop instead of racing through the whole queue (that crashed the app)
+      if (++this.fails >= 3) { this.fails = 0; this.halt('Cannot play – check your connection'); return; }
       showToast('Cannot play this file');
       this.next(true);
     });
@@ -411,13 +416,13 @@ class Player {
         localUrl(t.id).then((u) => { if (tok === this.loadTok) this.startPlaying(u ?? t.url, t, tok); });
         return;
       }
-      if (!online.value) {
-        // offline and this song isn't downloaded: hop to the next one that is, otherwise say so
-        const n = this.queue.value.findIndex((x, k) => k > i && isDownloaded(x.id));
-        if (n > i) return this.load(n);
-        showToast('Not downloaded – connect to play this');
-        this.ramping = false;
-        this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+      if (!online.value || Date.now() - this.streamDead < 20000) {
+        // offline (or the server just failed to answer) and this song isn't downloaded: hop to the next one that is, otherwise say so
+        const q = this.queue.value;
+        let n = q.findIndex((x, k) => k > i && isDownloaded(x.id));
+        if (n < 0 && this.repeat.value === 'all') n = q.findIndex((x, k) => k < i && isDownloaded(x.id));
+        if (n >= 0 && n !== i) return this.load(n);
+        this.halt('Not downloaded – connect to play this');
         return;
       }
       this.startPlaying(t.url, t, tok);
@@ -472,6 +477,14 @@ class Player {
     a.play().catch(() => {});
   }
   private loadTok = 0;
+  private fails = 0; // songs that failed to play in a row
+  private streamDead = 0; // when a stream last failed: for a short while only downloaded songs are tried
+  private halt(msg: string) {
+    showToast(msg);
+    this.ramping = false;
+    this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+    this.playing.value = false; this.buffering.value = false;
+  }
   private lastBookmarkT = 0;
   swap(m: Map<string, Track>) {
     this.queue.value = this.queue.value.map((t) => m.get(t.id) ?? t);
