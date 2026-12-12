@@ -2,6 +2,9 @@
 const CACHE = 'juice-img-v1';
 const supported = typeof caches !== 'undefined';
 const local = new Map<string, string>(); // cache key -> blob: URL
+let store: Promise<Cache> | null = null;
+const open = () => (store ??= caches.open(CACHE)); // opening the cache is slow on Android: do it once
+const asking = new Map<string, Promise<string | null>>(); // the same picture asked for by several rows: look it up once
 
 /** Same picture = same key, whatever media key (?k=) the URL carries. */
 function keyFor(url: string): string | null {
@@ -22,8 +25,15 @@ export async function cachedImg(url: string): Promise<string | null> {
   if (!k || !supported) return null;
   const have = local.get(k);
   if (have) return have;
+  const busy = asking.get(k);
+  if (busy) return busy;
+  const job = lookup(k, url).finally(() => asking.delete(k));
+  asking.set(k, job);
+  return job;
+}
+async function lookup(k: string, url: string): Promise<string | null> {
   try {
-    let r = await (await caches.open(CACHE)).match(k);
+    let r = await (await open()).match(k);
     const id = url.match(/\/api\/tracks\/([0-9a-f]+)\/cover/)?.[1];
     if (!r && id) r = await (await caches.open('juice-offline-v1')).match(`${location.origin}/__juice_offline/c/${id}`); // covers saved by older versions with a download
     if (!r) return null;
@@ -36,15 +46,44 @@ export async function cachedImg(url: string): Promise<string | null> {
 /** Shrinks a picture to at most 512 px (JPEG): a few thousand covers then take only some tens of MB. */
 export async function shrink(blob: Blob, max = 512): Promise<Blob> {
   try {
-    const bmp = await createImageBitmap(blob);
-    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (blob.size < 60e3) return blob; // already small: keep as is
+    const probe = await createImageBitmap(blob);
+    const k = Math.min(1, max / Math.max(probe.width, probe.height));
+    const w = Math.max(1, Math.round(probe.width * k)), h = Math.max(1, Math.round(probe.height * k));
+    probe.close();
+    const bmp = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const oc = new OffscreenCanvas(w, h);
+      oc.getContext('2d')!.drawImage(bmp, 0, 0); bmp.close();
+      return await oc.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    }
     const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-    bmp.close();
+    c.width = w; c.height = h;
+    c.getContext('2d')!.drawImage(bmp, 0, 0); bmp.close();
     return await new Promise<Blob>((ok) => c.toBlob((b) => ok(b ?? blob), 'image/jpeg', 0.85));
   } catch { return blob; }
 }
+
+let warmed: Promise<void> | null = null;
+/** Opens every saved picture at once (in the background), so going offline shows them instantly instead of one by one. */
+export function warmImages() {
+  if (!supported) return Promise.resolve();
+  return (warmed ??= (async () => {
+    try {
+      const c = await open();
+      const keys = await c.keys();
+      for (let i = 0; i < keys.length; i += 40) {
+        await Promise.all(keys.slice(i, i + 40).map(async (req) => {
+          if (local.has(req.url)) return;
+          const r = await c.match(req);
+          if (r) local.set(req.url, URL.createObjectURL(await r.blob()));
+        }));
+        await idle();
+      }
+    } catch { /* fine: pictures are then looked up one by one */ }
+  })());
+}
+const idle = () => new Promise<void>((ok) => ('requestIdleCallback' in window ? requestIdleCallback(() => ok(), { timeout: 500 }) : setTimeout(ok, 30)));
 
 let running = false;
 /** Saves every picture in the list that isn't saved yet (3 at a time, in the background) and forgets the ones no longer used. */
@@ -52,7 +91,7 @@ export async function keepImages(urls: string[]) {
   if (!supported || running) return;
   running = true;
   try {
-    const c = await caches.open(CACHE);
+    const c = await open();
     const want = new Map<string, string>();
     for (const u of urls) { const k = keyFor(u); if (k) want.set(k, u); }
     const have = new Set((await c.keys()).map((r) => r.url));
@@ -66,8 +105,10 @@ export async function keepImages(urls: string[]) {
           if (!r.ok) return;
           const b = await shrink(await r.blob());
           await c.put(k, new Response(b, { headers: { 'Content-Type': b.type || 'image/jpeg' } }));
+          warmed = null; // a new picture: the next warm-up opens it too
         } catch { /* try again next time */ }
       }));
+      await idle(); // only when the phone has nothing else to do: scrolling and playback stay smooth
     }
   } catch { /* storage full or unavailable: pictures just load from the server */ } finally {
     running = false;

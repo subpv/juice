@@ -20705,6 +20705,14 @@ for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
   db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`);
 } catch {
 }
+for (const c of ["secs REAL", "pkey TEXT"]) try {
+  db.exec(`ALTER TABLE plays ADD COLUMN ${c}`);
+} catch {
+}
+try {
+  db.exec("CREATE INDEX IF NOT EXISTS plays_key ON plays(user, pkey)");
+} catch {
+}
 for (const c of ["device TEXT", "ip TEXT", "seen INTEGER"]) try {
   db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`);
 } catch {
@@ -21227,7 +21235,7 @@ var wrappedYear = () => {
 function wrapped(user) {
   const nowZ = zoned(wrapNow()), year = nowZ.m === 12 ? nowZ.y : null;
   if (!year) return { available: false };
-  const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
+  const rows = all(`SELECT p.at, p.secs, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
     WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
   const bump = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
   const songs = /* @__PURE__ */ new Map(), artists2 = /* @__PURE__ */ new Map(), albums = /* @__PURE__ */ new Map(), genres = /* @__PURE__ */ new Map();
@@ -21238,7 +21246,8 @@ function wrapped(user) {
     const z = zoned(new Date(r.at));
     if (z.y !== year) continue;
     plays++;
-    seconds += r.duration || 0;
+    const len = r.duration || 0;
+    seconds += r.secs == null ? len : Math.min(r.secs, len || Infinity);
     if (!first) first = { id: r.id, at: r.at };
     const id = r.id;
     bump(songs, id);
@@ -21899,8 +21908,19 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true });
   }
   if (p === "/api/plays" && m === "POST") {
-    const { trackId = "" } = await readJson(req);
+    const { trackId = "", key, secs: secs2, at } = await readJson(req);
     if (!get("SELECT id FROM tracks WHERE id=?", String(trackId))) return json(res, 404, { error: "unknown track" });
+    const sec = typeof secs2 === "number" && isFinite(secs2) && secs2 >= 0 ? Math.min(secs2, 86400) : null;
+    if (typeof key === "string" && key && key.length <= 64) {
+      const row = get("SELECT id FROM plays WHERE user=? AND pkey=?", user, key);
+      if (row) {
+        if (sec != null) run("UPDATE plays SET secs=MAX(IFNULL(secs,0),?) WHERE id=?", sec, row.id);
+      } else {
+        const when = typeof at === "number" && isFinite(at) ? Math.min(Date.now(), Math.max(Date.now() - 60 * 864e5, at)) : Date.now();
+        run("INSERT INTO plays(user,trackId,at,secs,pkey) VALUES(?,?,?,?,?)", user, String(trackId), when, sec, key);
+      }
+      return json(res, 200, { ok: true });
+    }
     const last = get("SELECT trackId,at FROM plays WHERE user=? ORDER BY id DESC LIMIT 1", user);
     if (!(last && last.trackId === trackId && Date.now() - last.at < 2e4)) run("INSERT INTO plays(user,trackId,at) VALUES(?,?,?)", user, String(trackId), Date.now());
     return json(res, 200, { ok: true });

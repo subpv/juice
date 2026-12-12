@@ -6,7 +6,7 @@ import {
   type Backend, type Session,
 } from './api';
 import { isDownloaded, localUrl, online } from './offline';
-import { cachedImg, keepImages } from './imgcache';
+import { cachedImg, keepImages, warmImages } from './imgcache';
 import type { Playlist, Repeat, Track, Transition, UploadMeta, View } from './types';
 
 export const session = signal<Session | null>(loadSession());
@@ -43,6 +43,9 @@ export function showToast(msg: string) {
 
 export function logout() {
   const s = session.value;
+  endPlay(); sendPlays(); // the last listening time still goes to this account
+  for (const k of Object.keys(playLog)) delete playLog[k];
+  localStorage.removeItem('juice.playlog');
   if (s?.mode === 'server') fetch(`${s.serverUrl}/api/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${s.token}` } }).catch(() => {});
   player.stop();
   saveSession(null);
@@ -74,6 +77,13 @@ export async function refresh() {
   }
   loading.value = true;
   error.value = '';
+  if (!navigator.onLine) { offlineMode.value = true; warmImages(); }
+  else { // a weak or dead connection can leave requests hanging for a long time: a quick check switches to offline mode at once
+    const tok = ++probeTok;
+    fetch(`${s.serverUrl}/api/auth/config`, { signal: AbortSignal.timeout(5000) })
+      .then((r) => { if (tok === probeTok && !r.ok && r.status >= 500) throw new Error(); })
+      .catch(() => { if (tok === probeTok && loading.value) { offlineMode.value = true; warmImages(); } });
+  }
   try {
     loadHome();
     loadPositions();
@@ -86,10 +96,11 @@ export async function refresh() {
     player.restore(new Map(t.map((x) => [x.id, x])));
     playlists.value = p.some((x) => x.id === 'liked') ? p : [{ id: 'liked', name: 'Liked Songs', trackIds: [] }, ...p];
     try { localStorage.setItem('juice.lib', JSON.stringify({ user: s.user, tracks: t, playlists: playlists.value })); } catch { /* too big: skip cache */ }
-    offlineMode.value = false;
+    offlineMode.value = false; probeTok++;
+    sendPlays(); // plays heard while offline (or before the app was closed)
     art.then(() => keepImages([...t.map((x) => x.cover), ...Object.keys(artistImages.value).map(artistImg)].filter(Boolean) as string[]));
   } catch (e) {
-    if (e instanceof TypeError || !navigator.onLine) offlineMode.value = true; // no connection: not an error, just offline mode
+    if (e instanceof TypeError || !navigator.onLine) { offlineMode.value = true; warmImages(); } // no connection: not an error, just offline mode
     else if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
   } finally {
     loading.value = false;
@@ -97,6 +108,8 @@ export async function refresh() {
 }
 
 addEventListener('online', () => refresh());
+addEventListener('offline', () => { offlineMode.value = true; warmImages(); });
+let probeTok = 0;
 
 interface HomeData { recent: string[]; top: string[]; plays: number; wrapped?: number | null }
 const cached = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
@@ -130,13 +143,54 @@ export function savePosition(t: Track, pos: number) {
   positions.value = m;
   fetch(`${s.serverUrl}/api/positions`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ trackId: t.id, pos }), keepalive: true }).catch(() => {});
 }
-function reportPlay(trackId: string) {
-  const s = session.value;
-  if (!s) return;
-  fetch(`${s.serverUrl}/api/plays`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ trackId }), keepalive: true })
-    .then(() => { if (home.value) home.value = { ...home.value, recent: [trackId, ...home.value.recent.filter((x) => x !== trackId)], plays: home.value.plays + 1 }; })
-    .catch(() => {});
+// Play history with the time really listened (for Wrapped). Each play gets a key; its seconds are written to the phone
+// every few seconds and sent to the server now and then, so nothing is lost when the app is closed or offline.
+interface PlayRec { trackId: string; at: number; secs: number; sent?: number; fresh?: boolean }
+const playLog: Record<string, PlayRec> = cached('juice.playlog') ?? {};
+let playSavedAt = 0, playSentAt = 0, livePlay = '';
+const savePlayLog = () => { try { localStorage.setItem('juice.playlog', JSON.stringify(playLog)); } catch { /* ignore */ } };
+/** Counts as a play from now on (30 s were heard): returns its key. */
+function startPlay(trackId: string, secs: number): string {
+  const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  playLog[key] = { trackId, at: Date.now() - secs * 1000, secs, fresh: true };
+  livePlay = key;
+  savePlayLog(); playSavedAt = secs;
+  sendPlays();
+  return key;
 }
+/** The play is still going: keep its listened time up to date (phone every 3 s, server every minute). */
+function growPlay(key: string, secs: number) {
+  const p = playLog[key];
+  if (!p) return;
+  p.secs = secs;
+  if (secs - playSavedAt >= 3) { playSavedAt = secs; savePlayLog(); }
+  if (Date.now() - playSentAt > 60000) sendPlays();
+}
+/** The play is over (other song, stopped): send what was heard. */
+function endPlay() {
+  if (!livePlay) return;
+  livePlay = ''; playSavedAt = 0;
+  savePlayLog(); sendPlays();
+}
+let sending = false;
+function sendPlays() {
+  const s = session.value;
+  if (!s || sending) return;
+  const todo = Object.entries(playLog).filter(([, p]) => p.sent !== p.secs);
+  if (!todo.length) { for (const [k, p] of Object.entries(playLog)) if (k !== livePlay && p.sent === p.secs) delete playLog[k]; return; }
+  sending = true; playSentAt = Date.now();
+  Promise.all(todo.map(async ([key, p]) => {
+    const secs = Math.round(p.secs);
+    const r = await fetch(`${s.serverUrl}/api/plays`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ trackId: p.trackId, key, secs, at: p.at }), keepalive: true });
+    if (r.status === 404) { delete playLog[key]; return; } // song no longer on the server
+    if (!r.ok) return;
+    if (p.fresh) { delete p.fresh; if (home.value) home.value = { ...home.value, recent: [p.trackId, ...home.value.recent.filter((x) => x !== p.trackId)], plays: home.value.plays + 1 }; }
+    if (Math.round(p.secs) === secs) { p.sent = p.secs; if (key !== livePlay) delete playLog[key]; }
+  }).map((x) => x.catch(() => {}))).finally(() => { sending = false; savePlayLog(); });
+}
+addEventListener('visibilitychange', () => { if (document.hidden) { savePlayLog(); sendPlays(); } });
+addEventListener('pagehide', () => savePlayLog());
+addEventListener('online', () => sendPlays());
 
 export function replaceTracks(updated: Track[]) {
   const m = new Map(updated.map((t) => [t.id, t]));
@@ -263,6 +317,7 @@ class Player {
   private original: Track[] = [];
   private lastT = 0;
   private listened = 0;
+  private playKey = '';
   private counted = '';
 
   constructor() {
@@ -297,9 +352,11 @@ class Player {
       const dt = a.currentTime - this.lastT;
       this.lastT = a.currentTime;
       const cur = this.current.value;
-      if (cur && this.counted !== cur.id && dt > 0 && dt < 1.5 && !a.paused && this.volume.value > 0 && !a.muted) { // volume 0 = not listening: doesn't count
+      if (cur && dt > 0 && dt < 1.5 && !a.paused && this.volume.value > 0 && !a.muted) { // volume 0 = not listening: doesn't count
         this.listened += dt;
-        if (this.listened >= Math.min(30, (a.duration || 60) * 0.6)) { this.counted = cur.id; reportPlay(cur.id); }
+        if (this.counted !== cur.id) {
+          if (this.listened >= Math.min(30, (a.duration || 60) * 0.6)) { this.counted = cur.id; this.playKey = startPlay(cur.id, this.listened); }
+        } else if (this.playKey) growPlay(this.playKey, this.listened);
       }
       this.position.value = a.currentTime;
       // warm up the next song once this one is well under way, so skipping/auto-advance has no gap
@@ -362,7 +419,7 @@ class Player {
       inc.play().then(() => {
         const curT = this.current.value;
         this.audio = inc; this.bind(inc); this.duration.value = isFinite(inc.duration) ? inc.duration : 0;
-        this.index.value = n; this.position.value = 0; this.listened = 0; this.lastT = 0; this.counted = '';
+        this.index.value = n; this.position.value = 0; endPlay(); this.playKey = ''; this.listened = 0; this.lastT = 0; this.counted = '';
         this.loadTok++;
         const nextT = this.current.value;
         const secs = Math.max(1, x);
@@ -426,7 +483,7 @@ class Player {
     if (prev?.audiobook && prev.id !== t.id && this.audio.src) savePosition(prev, this.audio.currentTime);
     this.index.value = i;
     this.position.value = 0;
-    this.listened = 0; this.lastT = 0; this.counted = '';
+    endPlay(); this.playKey = ''; this.listened = 0; this.lastT = 0; this.counted = '';
     const tok = ++this.loadTok;
     const go = () => {
       if (tok !== this.loadTok) return;
@@ -517,6 +574,7 @@ class Player {
     const q = this.queue.value;
     if (!q.length) return;
     if (auto && this.repeat.value === 'one') {
+      endPlay(); this.playKey = ''; this.listened = 0; this.lastT = 0; this.counted = ''; // each time round is its own play
       this.audio.currentTime = 0;
       return void this.audio.play();
     }
@@ -587,6 +645,7 @@ class Player {
     showToast('Playing next');
   }
   stop() {
+    endPlay();
     this.userPause();
     this.audio.removeAttribute('src');
     this.queue.value = [];

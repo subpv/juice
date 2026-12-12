@@ -82,6 +82,8 @@ try { db.exec('ALTER TABLE tracks ADD COLUMN audiobook INTEGER DEFAULT 0'); } ca
 try { db.exec('ALTER TABLE tracks ADD COLUMN live INTEGER'); } catch { /* column exists */ } // NULL = not decided yet, 0 = studio, 1 = live, 2 = live (official recording), 3 = live (crowd recording)
 try { db.exec('ALTER TABLE tracks ADD COLUMN asrTried INTEGER'); } catch { /* column exists */ }
 for (const c of ['lufs REAL', 'lufsTried INTEGER']) try { db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`); } catch { /* column exists */ }
+for (const c of ['secs REAL', 'pkey TEXT']) try { db.exec(`ALTER TABLE plays ADD COLUMN ${c}`); } catch { /* column exists */ } // secs = really listened (NULL: older apps, the song's length is used)
+try { db.exec('CREATE INDEX IF NOT EXISTS plays_key ON plays(user, pkey)'); } catch { /* ignore */ }
 for (const c of ['device TEXT', 'ip TEXT', 'seen INTEGER']) try { db.exec(`ALTER TABLE sessions ADD COLUMN ${c}`); } catch { /* column exists */ }
 
 type Row = Record<string, any>;
@@ -514,7 +516,7 @@ const wrappedYear = () => { const z = zoned(wrapNow()); return z.m === 12 ? z.y 
 function wrapped(user: string) {
   const nowZ = zoned(wrapNow()), year = nowZ.m === 12 ? nowZ.y : null;
   if (!year) return { available: false };
-  const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
+  const rows = all(`SELECT p.at, p.secs, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
     WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
   const bump = <K,>(m: Map<K, number>, k: K) => m.set(k, (m.get(k) ?? 0) + 1);
   const songs = new Map<string, number>(), artists = new Map<string, number>(), albums = new Map<string, number>(), genres = new Map<string, number>();
@@ -524,7 +526,9 @@ function wrapped(user: string) {
   for (const r of rows) {
     const z = zoned(new Date(r.at as number));
     if (z.y !== year) continue;
-    plays++; seconds += (r.duration as number) || 0;
+    plays++;
+    const len = (r.duration as number) || 0;
+    seconds += r.secs == null ? len : Math.min(r.secs as number, len || Infinity); // measured time; plays from older apps: the whole song
     if (!first) first = { id: r.id as string, at: r.at as number };
     const id = r.id as string;
     bump(songs, id);
@@ -1039,8 +1043,19 @@ async function api(req: Req, res: Res, url: URL) {
 
   // Play history: the app reports a song once it has really been listened to (30 s or the whole song).
   if (p === '/api/plays' && m === 'POST') {
-    const { trackId = '' } = await readJson(req);
+    const { trackId = '', key, secs, at } = await readJson(req);
     if (!get('SELECT id FROM tracks WHERE id=?', String(trackId))) return json(res, 404, { error: 'unknown track' });
+    const sec = typeof secs === 'number' && isFinite(secs) && secs >= 0 ? Math.min(secs, 86400) : null;
+    if (typeof key === 'string' && key && key.length <= 64) {
+      // newer apps: one play = one key; the app sends the listened time again as it grows (also after being offline)
+      const row = get('SELECT id FROM plays WHERE user=? AND pkey=?', user, key);
+      if (row) { if (sec != null) run('UPDATE plays SET secs=MAX(IFNULL(secs,0),?) WHERE id=?', sec, row.id); }
+      else {
+        const when = typeof at === 'number' && isFinite(at) ? Math.min(Date.now(), Math.max(Date.now() - 60 * 864e5, at)) : Date.now();
+        run('INSERT INTO plays(user,trackId,at,secs,pkey) VALUES(?,?,?,?,?)', user, String(trackId), when, sec, key);
+      }
+      return json(res, 200, { ok: true });
+    }
     const last = get('SELECT trackId,at FROM plays WHERE user=? ORDER BY id DESC LIMIT 1', user);
     if (!(last && last.trackId === trackId && Date.now() - last.at < 20e3)) run('INSERT INTO plays(user,trackId,at) VALUES(?,?,?)', user, String(trackId), Date.now());
     return json(res, 200, { ok: true });
