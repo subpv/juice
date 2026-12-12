@@ -6,7 +6,6 @@ import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
-import { online } from './offline';
 import { TransitionSheet } from './fxui';
 import { AutoLyricsTool, Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
@@ -312,7 +311,6 @@ export function App() {
         })}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
-      {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
       {LIB.includes(v.name) && <div class="libbar"><LibTabs /></div>}
       <main class={'main' + (LIB.includes(v.name) ? ' lib' : '') + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>

@@ -2,7 +2,7 @@ import { Cover, Img, PageHead, PlaylistCover, TrackList, playlistCovers, orderEd
 import { buzz, dismissDown } from './gestures';
 import * as I from './icons';
 import {
-  createPlaylist, deletePlaylist, rescanLibrary, error, offlineMode, liked, loading, playlists, player, query, refresh, renamePlaylist,
+  createPlaylist, deletePlaylist, rescanLibrary, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout, account, artistImg,
 } from './store';
 import { DEFAULT_SERVER, authConfig, login, register, ssoStartUrl, type AuthConfig, type Device } from './api';
@@ -15,7 +15,7 @@ import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
 import { transitionFor } from './fxui';
 import { crossfadeSecs, levelling } from './store';
-import { online, downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
+import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
@@ -66,14 +66,6 @@ export function Songs() {
             <button class={'chip' + (songKind.value === k ? ' on' : '')} onClick={() => { songKind.value = k; localStorage.setItem('juice.kind', k); }}>{label}</button>
           ))}
           {offlineSupported && <button class={'chip dlchip' + (dlOnly.value ? ' on' : '')} aria-pressed={dlOnly.value} onClick={() => { dlOnly.value = !dlOnly.value; localStorage.setItem('juice.dlonly', dlOnly.value ? '1' : '0'); }}><I.Download size={16} /> Downloaded</button>}
-        </div>
-      )}
-      {offlineMode.value && online.value && ( // phone offline: the banner at the top already says so
-        <div class="offlinenote">
-          <span class="offdot" aria-hidden="true" />
-          <div><b>Offline mode</b><span class="muted small">Can’t reach your server right now. {Object.keys(downloaded.value).length ? 'Downloaded songs play as usual.' : 'Download songs to play them without a connection.'}</span></div>
-          {!dlOnly.value && Object.keys(downloaded.value).length > 0 && <button class="link small" onClick={() => { dlOnly.value = true; localStorage.setItem('juice.dlonly', '1'); }}>Show downloaded</button>}
-          <button class="link small" onClick={refresh}>Try again</button>
         </div>
       )}
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}

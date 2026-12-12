@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
-  positions, offlineMode,
+  positions, offlineNow, playTapped,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -11,7 +11,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
 import { askForm, askText } from './dialog';
-import { download, downloaded, downloading, online, removeDownload } from './offline';
+import { download, downloaded, downloading, removeDownload } from './offline';
 import { cachedImg, peekImg } from './imgcache';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
@@ -20,7 +20,7 @@ import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 function useImg(src?: string): string | undefined {
   const [alt, setAlt] = useState<{ for?: string; url: string | null }>({ url: null });
   const mine = alt.for === src ? alt.url : undefined; // undefined = still asking, null = no saved copy
-  const offline = !online.value || offlineMode.value;
+  const offline = offlineNow.value;
   useEffect(() => {
     if (src && offline && !peekImg(src)) cachedImg(src).then((url) => setAlt({ for: src, url }));
   }, [src, offline]);
@@ -137,7 +137,7 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
   }, [limit, list.length]);
   const cur = player.current.value;
   const likedSet = liked.value;
-  const dl = downloaded.value, dling = downloading.value, off = !online.value;
+  const dl = downloaded.value, dling = downloading.value, off = offlineNow.value;
   const [drag, setDrag] = useState<{ from: number; to: number; dy: number; h: number } | null>(null);
   const y0 = useRef(0);
   const shift = (i: number) => {
@@ -154,7 +154,7 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
       )}
       {list.slice(0, limit).map((t, i) => (
         <div key={t.id + i} style={{ '--i': Math.min(i, 14), ...(drag ? { translate: `0 ${drag.from === i ? drag.dy : shift(i)}px`, transition: drag.from === i ? 'none' : 'translate .2s var(--ease)', zIndex: drag.from === i ? 3 : undefined } : {}) }} class={'track' + (playlistId && orderEditing.value === playlistId ? ' hasHandle' + (playlistId !== 'liked' ? ' hasRemove' : '') : '') + (drag?.from === i ? ' dragging' : '') + (cur?.id === t.id ? ' active' : '') + (off && !(t.id in dl) ? ' unavail' : '')}
-          onClick={(e) => { if (justSwiped() || (e.target as HTMLElement).closest('.handle')) return; player.playList(context ?? list, i, playlistId ?? null); }}
+          onClick={(e) => { if (justSwiped() || (e.target as HTMLElement).closest('.handle')) return; playTapped(context ?? list, i, playlistId ?? null); }}
           {...trackSwipe(t)}>
           {playlistId && orderEditing.value === playlistId && (
             <button class="icon handle rowhandle" aria-label="Drag to reorder" onClick={(e) => e.stopPropagation()}

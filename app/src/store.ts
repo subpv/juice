@@ -16,6 +16,14 @@ export const loading = signal(false);
 export const error = signal('');
 /** The server could not be reached: the app runs on the saved library (offline mode). */
 export const offlineMode = signal(false);
+/** No connection, or the server doesn't answer: only downloaded songs can play. */
+export const offlineNow = computed(() => !online.value || offlineMode.value);
+/** A song the user tapped: offline and not downloaded = say so and leave the music alone (never jump to another song). */
+export function playTapped(list: Track[], i: number, source: string | null = null) {
+  const t = list[i];
+  if (t && offlineNow.value && !isDownloaded(t.id)) { buzz(20); showToast('Not downloaded'); return; }
+  player.playList(list, i, source);
+}
 export const view = signal<View>({ name: 'home' });
 export const query = signal('');
 export const toast = signal('');
@@ -44,6 +52,8 @@ export function logout() {
   localStorage.removeItem('juice.last');
   localStorage.removeItem('juice.lib');
   localStorage.removeItem('juice.artimg');
+  localStorage.removeItem('juice.home');
+  localStorage.removeItem('juice.pos');
   home.value = null;
   positions.value = {};
   artistImages.value = {};
@@ -89,7 +99,9 @@ export async function refresh() {
 addEventListener('online', () => refresh());
 
 interface HomeData { recent: string[]; top: string[]; plays: number; wrapped?: number | null }
-export const home = signal<HomeData | null>(null);
+const cached = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
+export const home = signal<HomeData | null>(cached<HomeData>('juice.home'));
+effect(() => { try { if (home.value) localStorage.setItem('juice.home', JSON.stringify(home.value)); } catch { /* ignore */ } });
 async function loadHome() {
   const s = session.value;
   if (!s) return;
@@ -99,7 +111,8 @@ async function loadHome() {
   } catch { /* offline: keep what we have */ }
 }
 /** Where the user stopped in each Audiobook track (seconds), newest first. */
-export const positions = signal<Record<string, { pos: number; at: number }>>({});
+export const positions = signal<Record<string, { pos: number; at: number }>>(cached('juice.pos') ?? {});
+effect(() => { try { localStorage.setItem('juice.pos', JSON.stringify(positions.value)); } catch { /* ignore */ } });
 async function loadPositions() {
   const s = session.value;
   if (!s) return;
@@ -421,7 +434,7 @@ class Player {
         localUrl(t.id).then((u) => { if (tok === this.loadTok) this.startPlaying(u ?? t.url, t, tok); });
         return;
       }
-      if (!online.value || Date.now() - this.streamDead < 20000) {
+      if (offlineNow.value || Date.now() - this.streamDead < 20000) {
         // offline (or the server just failed to answer) and this song isn't downloaded: hop to the next one that is, otherwise say so
         const q = this.queue.value;
         let n = q.findIndex((x, k) => k > i && isDownloaded(x.id));
