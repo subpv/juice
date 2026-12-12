@@ -1,5 +1,5 @@
 import { effect } from '@preact/signals';
-import { home, liked, player, playlists, trackById, tracks } from './store';
+import { home, isAlbum, liked, player, playlists, trackById, tracks } from './store';
 import type { Track } from './types';
 import { songCount } from './util';
 
@@ -10,7 +10,7 @@ function library() {
   const byId = trackById.value;
   const pick = (ids: string[]) => ids.map((i) => byId.get(i)).filter(Boolean).slice(0, MAX).map((t) => slim(t!));
   const albums = new Map<string, Track[]>();
-  for (const t of tracks.value) (albums.get(t.album) ?? albums.set(t.album, []).get(t.album)!).push(t);
+  for (const t of tracks.value) if (isAlbum(t.album)) (albums.get(t.album) ?? albums.set(t.album, []).get(t.album)!).push(t);
   return {
     recent: pick(home.value?.recent ?? []),
     songs: tracks.value.slice(0, 300).map(slim),

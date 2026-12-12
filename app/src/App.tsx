@@ -45,10 +45,28 @@ const pageKey = (v: { name: string; kind?: string; key?: string }) => (v.name ==
 const PEEK: Record<string, () => any> = { songs: () => h(Songs, null), albums: () => h(Albums, null), artists: () => h(Artists, null), playlists: () => h(Playlists, null), audiobooks: () => h(Audiobooks, null) };
 let peek: { el: HTMLElement; n: number; side: number; w: number } | null = null;
 const peekAt = (dx: number) => peek ? peek.side * peek.w + dx * 0.85 : 0;
+/** A copy of the page for the swipe picture. Long lists (2000 songs) are copied only near the screen: the rest become empty boxes of the same size (copying everything took ~0.4 s on a phone). */
+const cloneLite = (el: Element, top: number, bottom: number): Node => {
+  const c = el.cloneNode(false) as Element;
+  const many = el.childElementCount > 40;
+  for (let n = el.firstChild; n; n = n.nextSibling) {
+    if (n.nodeType !== 1) { c.appendChild(n.cloneNode(true)); continue; }
+    if (many) {
+      const r = (n as Element).getBoundingClientRect();
+      if (r.bottom < top || r.top > bottom) {
+        const e = n.cloneNode(false) as HTMLElement;
+        e.style.height = r.height + 'px'; e.style.visibility = 'hidden'; e.style.contentVisibility = 'hidden';
+        c.appendChild(e); continue;
+      }
+    }
+    c.appendChild(cloneLite(n as Element, top, bottom));
+  }
+  return c;
+};
 /** a picture of the current page that can slide away while the real page (and its tab bar) stays where it is */
 const makeGhost = (main: HTMLElement) => {
   const r = main.getBoundingClientRect();
-  const g = main.cloneNode(true) as HTMLElement;
+  const g = cloneLite(main, r.top - 300, r.bottom + 300) as HTMLElement;
   g.className = 'main pageghost' + (main.classList.contains('lib') ? ' lib' : ''); g.setAttribute('aria-hidden', 'true'); // keep 'lib': without it the picture's header and spacing differ from the page (it jumped/grew)
   Object.assign(g.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '4', animation: 'none', translate: 'none', transition: 'none', transformOrigin: '50% 100%', willChange: 'transform,opacity' });
   document.body.appendChild(g);

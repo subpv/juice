@@ -6,8 +6,15 @@ let store: Promise<Cache> | null = null;
 const open = () => (store ??= caches.open(CACHE)); // opening the cache is slow on Android: do it once
 const asking = new Map<string, Promise<string | null>>(); // the same picture asked for by several rows: look it up once
 
-/** Same picture = same key, whatever media key (?k=) the URL carries. */
+/** Same picture = same key, whatever media key (?k=) the URL carries. Remembered: every row asks on every redraw. */
+const keys = new Map<string, string | null>();
 function keyFor(url: string): string | null {
+  let k = keys.get(url);
+  if (k === undefined) { k = makeKey(url); if (keys.size > 20000) keys.clear(); keys.set(url, k); }
+  return k;
+}
+function makeKey(url: string): string | null {
+  if (url.startsWith('blob:') || url.startsWith('data:')) return null;
   try {
     const u = new URL(url, location.href);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
@@ -85,6 +92,36 @@ export function warmImages() {
 }
 const idle = () => new Promise<void>((ok) => ('requestIdleCallback' in window ? requestIdleCallback(() => ok(), { timeout: 500 }) : setTimeout(ok, 30)));
 
+const saved = new Set<string>(); // keys known to be in the cache
+const seenQ: [string, string][] = [];
+let seenBusy = false;
+/** A picture that was just shown online: save it now if it isn't yet, so what you've looked at is there offline even before the full save has reached it. */
+export function rememberImg(url: string) {
+  const k = keyFor(url);
+  if (!k || !supported || saved.has(k) || local.has(k)) return;
+  saved.add(k);
+  seenQ.push([k, url]);
+  if (seenBusy) return;
+  seenBusy = true;
+  (async () => {
+    try {
+      const c = await open();
+      while (seenQ.length) {
+        const [key, u] = seenQ.shift()!;
+        await idle();
+        try {
+          if (await c.match(key)) continue;
+          const r = await fetch(u);
+          if (!r.ok) { saved.delete(key); continue; }
+          const b = await shrink(await r.blob());
+          await c.put(key, new Response(b, { headers: { 'Content-Type': b.type || 'image/jpeg' } }));
+          warmed = null;
+        } catch { saved.delete(key); }
+      }
+    } catch { /* no storage */ } finally { seenBusy = false; }
+  })();
+}
+
 let running = false;
 /** Saves every picture in the list that isn't saved yet (3 at a time, in the background) and forgets the ones no longer used. */
 export async function keepImages(urls: string[]) {
@@ -96,7 +133,8 @@ export async function keepImages(urls: string[]) {
     for (const u of urls) { const k = keyFor(u); if (k) want.set(k, u); }
     const have = new Set((await c.keys()).map((r) => r.url));
     for (const k of have) if (!want.has(k)) { await c.delete(k); const b = local.get(k); if (b) { URL.revokeObjectURL(b); local.delete(k); } }
-    const todo = [...want].filter(([k]) => !have.has(k));
+    const todo = [...want].filter(([k]) => !have.has(k)); // in list order: artist pictures come first
+    for (const k of have) saved.add(k);
     for (let i = 0; i < todo.length; i += 3) {
       if (!navigator.onLine) break;
       await Promise.all(todo.slice(i, i + 3).map(async ([k, u]) => {
@@ -105,6 +143,7 @@ export async function keepImages(urls: string[]) {
           if (!r.ok) return;
           const b = await shrink(await r.blob());
           await c.put(k, new Response(b, { headers: { 'Content-Type': b.type || 'image/jpeg' } }));
+          saved.add(k);
           warmed = null; // a new picture: the next warm-up opens it too
         } catch { /* try again next time */ }
       }));
