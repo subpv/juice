@@ -335,11 +335,11 @@ export function Settings() {
         <AutoLyrics />
         <div class="row">
           <button class="pill ghost" onClick={rescanLibrary}>Refresh library</button>
-          {(platform() === 'android' || platform() === 'desktop') && (
+          {platform() === 'desktop' && (
             <button class="pill ghost" disabled={upd.value === '…'} onClick={async () => {
               upd.value = '…';
               const r = await checkForUpdate(true);
-              upd.value = r === 'latest' ? 'You’re up to date' : r === 'newer' ? (platform() === 'desktop' ? 'Updating…' : 'Update ready — see the top of the screen') : r === 'error' ? 'Could not check' : '';
+              upd.value = r === 'latest' ? 'You’re up to date' : r === 'newer' ? 'Updating…' : r === 'error' ? 'Could not check' : '';
               setTimeout(() => (upd.value = ''), 4000);
             }}>{upd.value === '…' ? 'Checking…' : 'Check for updates'}</button>
           )}
@@ -388,6 +388,7 @@ export function Settings() {
           <button class="pill ghost" onClick={() => (view.value = { name: 'autolyrics' })}>Lyrics recognition</button>
         </div>
       </div>
+      {platform() === 'android' && <p class="muted small">Updates come through BrochStore (store.maidev.dk).</p>}
       <p class="muted small">Juice {__APP_VERSION__} · {platform()}{(window as any).__juiceOffline ? ` · offline copy (${(window as any).__juiceOffline})` : ''}</p>
     </>
   );

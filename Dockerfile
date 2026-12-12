@@ -23,14 +23,15 @@ RUN git clone --depth 1 --branch $WHISPER_REF https://github.com/ggerganov/whisp
  && /w/build/bin/whisper-cli --help 2>&1 | grep -q -- --vad-model   # fail the build if this version has no voice detection
 
 FROM node:22-alpine
-ENV NODE_ENV=production JUICE_APK_DIR=/app/apk JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
+# the version this image was released as (the desktop app reloads its interface when the server runs a newer one)
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+ENV NODE_ENV=production JUICE_MUSIC_DIR=/music JUICE_DATA_DIR=/data JUICE_WEB_DIR=/app/web PORT=8080 NODE_NO_WARNINGS=1
 RUN apk add --no-cache ffmpeg   # loudness analysis (volume normalisation); Juice still works without it
 COPY --from=whisper /w/build/bin/whisper-cli /usr/local/bin/whisper-cli
 WORKDIR /app
 COPY --from=build /src/server/dist/server.mjs server.mjs
 COPY --from=build /src/app/dist web
-# release builds put juice.apk + latest.json in apk/ (a .keep file keeps the folder in plain builds)
-COPY apk /app/apk
 VOLUME ["/music", "/data"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1

@@ -28,6 +28,7 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | GET/DELETE | `/api/auth/sessions` | list signed-in devices / sign out all others; `DELETE /api/auth/sessions/:id` signs one out |
 | POST | `/api/upload/init` | chunked upload (big files; Cloudflare caps a request at 100 MB): body `{filename,size}` → `{id}`; then `PUT /api/upload/:id?offset=N` with raw bytes (`GET` → `{received}` to resume), then `POST /api/upload/:id/finish` with the tag fields as JSON |
 | POST | `/api/feedback` | `kind` may be `crash` (automatic reports, deduped by `signature`, capped at 20/day) |
+| GET | `/app/latest.json` | public: `{version}` = the version this server image was released as (desktop app reloads its interface when newer); 404 without `APP_VERSION`. The Android app is updated by BrochStore, the server serves no APK |
 | POST | `/api/upload` | multipart: `file` + optional `title`,`artist`,`album` → the created track (same shape as `/api/tracks` items). `413` too big, `415` not audio |
 
 - JSON endpoints: `Authorization: Bearer <token>`.

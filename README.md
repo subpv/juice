@@ -58,7 +58,7 @@ with synced lyrics, offline downloads, playlists and a clean dark design.
 - **Offline downloads** on every device
 
 **Apps**
-- Android (signed APK, updates itself), Windows and Fedora desktop apps, and the web page in any browser
+- Android (signed APK, installed and updated by [BrochStore](https://store.maidev.dk)), Windows and Fedora desktop apps, and the web page in any browser
 - The desktop apps open your server's own copy of the interface, so they update together with the server
 
 ## How it works
@@ -77,7 +77,7 @@ Only two people use it (the owner and one friend), so it is deliberately simple:
 
 ## Run it yourself
 
-The server runs as a single Docker image: `ghcr.io/subpv/juice`.
+The server runs as a single Docker image: `git.maidev.dk/marlo/juice`. Source: https://git.maidev.dk/marlo/juice
 **[docs/TRUENAS.md](docs/TRUENAS.md)** explains step by step how to run it on TrueNAS SCALE (also fine for any other Docker host).
 The API is described in **[docs/API.md](docs/API.md)**.
 
@@ -88,6 +88,7 @@ The API is described in **[docs/API.md](docs/API.md)**.
 | `app/` | The interface (Preact + TypeScript + Vite), wrapped by [Capacitor](https://capacitorjs.com) for Android and [Tauri 2](https://tauri.app) for Windows / Fedora |
 | `server/` | The Node server (accounts, upload, tag reading, streaming, lyrics) |
 | `releases/` | The latest signed Android APK |
+| `store/` | Name, description, icon and screenshots for BrochStore |
 | `docs/` | API and TrueNAS guides, screenshots |
 
 ## Develop
@@ -104,4 +105,4 @@ cd app && npm install && npx vite build
 Open `http://localhost:8097` and sign in. Checks before a release: `npx tsc --noEmit` in both folders.
 
 Desktop builds need Rust (`cd app && npx tauri build`); Android needs the Android SDK and JDK 21 (`npm run android:sync`).
-Releases are built by GitHub Actions (`release.yml` for the APK and Docker image, `desktop.yml` for the Windows and Fedora installers).
+Releases are built by Gitea Actions on https://git.maidev.dk/marlo/juice: pushing a tag `vX.Y.Z` runs `.gitea/workflows/store-release.yml` (signed APK on the Gitea release → BrochStore, and the Docker image). `desktop.yml` builds the Fedora rpm, `edge-image.yml` an `:edge` image from `main`.

@@ -14,7 +14,7 @@ import { loading, player, refresh, session, showToast, startSession, toast, view
 import { DEFAULT_SERVER, ssoExchange } from './api';
 import { buzz } from './gestures';
 import { Dialog, cancelDialog } from './dialog';
-import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
+import { checkForUpdate } from './update';
 
 const NAV = [
   ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
@@ -327,22 +327,6 @@ export function App() {
         {v.name === 'autolyrics' && <AutoLyricsTool />}
         {v.name === 'collection' && <Collection />}
       </main>
-      {update.value && (
-        <div class="updatebar">
-          <div class="ub-text">
-            <b>Juice {update.value.version}</b>
-            <span>{update.value.notes || 'A new version is ready'}</span>
-          </div>
-          <button class={'ub-btn ' + updateState.value.phase} onClick={installUpdate} disabled={updateState.value.phase === 'downloading'}
-            style={{ '--pct': `${updateState.value.percent}%` }}>
-            <i />
-            <em>{updateState.value.phase === 'downloading' ? `${Math.max(0, updateState.value.percent)}%`
-              : updateState.value.phase === 'installing' ? 'Installing…'
-              : updateState.value.phase === 'error' ? 'Retry' : 'Update'}</em>
-          </button>
-          {updateState.value.phase === 'idle' && <button class="ub-x" aria-label="Later" onClick={dismissUpdate}>✕</button>}
-        </div>
-      )}
       <PlayerBar />
       <Sheet />
       <PlaylistMenu />

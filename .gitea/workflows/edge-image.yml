@@ -1,0 +1,22 @@
+name: edge-image
+# Every push to main builds git.maidev.dk/marlo/juice:edge (for trying changes before a release; TrueNAS uses :latest).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          SERVER: ${{ gitea.server_url }}
+          REPO: ${{ gitea.repository }}
+          ACTOR: ${{ gitea.actor }}
+        run: |
+          host="${SERVER#*://}"; host="${host%%/*}"
+          image="$host/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          echo "$TOKEN" | docker login "$host" -u "$ACTOR" --password-stdin
+          docker build -t "$image:edge" .
+          docker push "$image:edge"
