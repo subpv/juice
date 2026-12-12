@@ -87,7 +87,6 @@ The API is described in **[docs/API.md](docs/API.md)**.
 |---|---|
 | `app/` | The interface (Preact + TypeScript + Vite), wrapped by [Capacitor](https://capacitorjs.com) for Android and [Tauri 2](https://tauri.app) for Windows / Fedora |
 | `server/` | The Node server (accounts, upload, tag reading, streaming, lyrics) |
-| `releases/` | The latest signed Android APK |
 | `store/` | Name, description, icon and screenshots for BrochStore |
 | `docs/` | API and TrueNAS guides, screenshots |
 

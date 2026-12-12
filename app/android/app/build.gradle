@@ -20,13 +20,13 @@ android {
     }
     signingConfigs {
         release {
-            // All from the workflow's environment (Gitea secrets); nothing secret lives in the repo.
+            // Only from the workflow's environment (Gitea secrets); nothing secret and no fixed alias or keystore type
+            // in the repo, so any keystore format (JKS or PKCS12) works. Key password = keystore password.
             if (System.getenv("ANDROID_KEYSTORE_FILE")) {
                 storeFile file(System.getenv("ANDROID_KEYSTORE_FILE"))
-                if (System.getenv("ANDROID_KEYSTORE_TYPE")) storeType System.getenv("ANDROID_KEYSTORE_TYPE") // e.g. pkcs12; empty = detected (JKS or PKCS12)
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "apps"
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD") // key password = keystore password unless set
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
             }
         }
     }

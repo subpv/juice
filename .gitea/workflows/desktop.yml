@@ -14,7 +14,10 @@ on:
 jobs:
   fedora:
     runs-on: ubuntu-latest
-    container: node:22-bookworm
+    container: node:22-bookworm          # Tauri needs webkit2gtk-4.1 (in bookworm); no Java needed here
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: https://gitea.com/actions/checkout@v4
       - name: Werkzeuge
@@ -23,7 +26,7 @@ jobs:
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
       - name: Fedora-Paket bauen (rpm)
         env:
-          INPUT_V: ${{ gitea.event.inputs.version }}
+          INPUT_V: ${{ inputs.version }}
           REF: ${{ gitea.ref_name }}
         run: |
           . "$HOME/.cargo/env"
