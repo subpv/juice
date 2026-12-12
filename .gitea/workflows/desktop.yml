@@ -1,0 +1,44 @@
+name: desktop
+# Fedora desktop app (rpm), attached to the existing release v<version>. Rarely needed: the desktop app shows the
+# server's own interface, so it updates with the server. Rebuild only when app/src-tauri or the redirect in main.tsx change.
+# Start: Actions -> desktop -> "Run workflow" with the version, or: git tag desktop-v1.2.3 && git push origin desktop-v1.2.3
+# (Windows: the Gitea runner is Linux-only, so the Windows installer can't be built here; the installed one keeps working.)
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version ohne v (z.B. 0.8.0); das Release v<Version> muss es schon geben'
+        required: true
+jobs:
+  fedora:
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    steps:
+      - uses: https://gitea.com/actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          apt-get update -qq && apt-get install -y -qq build-essential curl jq file libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libayatana-appindicator3-dev patchelf > /dev/null
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
+      - name: Fedora-Paket bauen (rpm)
+        env:
+          INPUT_V: ${{ gitea.event.inputs.version }}
+          REF: ${{ gitea.ref_name }}
+        run: |
+          . "$HOME/.cargo/env"
+          V="${INPUT_V:-${REF#desktop-v}}"; V="${V#v}"
+          echo "V=$V" >> "${GITEA_ENV:-$GITHUB_ENV}"
+          cd app && npm ci --legacy-peer-deps
+          APP_VERSION="$V" npx tauri build --bundles rpm --config "{\"version\":\"$V\"}"
+      - name: Ans Release v<Version> hängen
+        env:
+          GITEA_API: ${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository }}
+          GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          id="$(curl -sf -H "Authorization: token $GITEA_TOKEN" "$GITEA_API/releases/tags/v$V" | jq -r '.id // empty')"
+          [ -n "$id" ] || { echo "::error::Release v$V gibt es nicht"; exit 1; }
+          for f in app/src-tauri/target/release/bundle/rpm/*.rpm; do
+            curl -sf -X POST -H "Authorization: token $GITEA_TOKEN" -F "attachment=@$f" "$GITEA_API/releases/$id/assets?name=$(basename "$f")" > /dev/null
+            echo "attached $(basename "$f")"
+          done

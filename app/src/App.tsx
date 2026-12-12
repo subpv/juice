@@ -6,7 +6,6 @@ import { Wrapped, wrappedOpen } from './wrapped';
 import { FeedbackSheet, feedbackOpen } from './feedback';
 import * as I from './icons';
 import { Home } from './home';
-import { online } from './offline';
 import { TransitionSheet } from './fxui';
 import { AutoLyricsTool, Dupes } from './tools';
 import { EditSheet, LyricsEditor, editing, lyricsEditing } from './edit';
@@ -15,7 +14,7 @@ import { loading, player, refresh, session, showToast, startSession, toast, view
 import { DEFAULT_SERVER, ssoExchange } from './api';
 import { buzz } from './gestures';
 import { Dialog, cancelDialog } from './dialog';
-import { checkForUpdate, dismissUpdate, installUpdate, update, updateState } from './update';
+import { checkForUpdate } from './update';
 
 const NAV = [
   ['home', 'Home', I.Home], ['songs', 'Songs', I.Music], ['albums', 'Albums', I.Disc], ['artists', 'Artists', I.User],
@@ -312,7 +311,6 @@ export function App() {
         })}
         <button class="feedbackbtn" onClick={() => (feedbackOpen.value = true)}><I.Chat size={22} /><span>Feedback</span></button>
       </nav>
-      {!online.value && <div class="offline" role="status">You’re offline — downloaded songs still play</div>}
       <div class={'ptr' + (loading.value ? ' spin' : '')} aria-hidden="true"><span>⟳</span></div>
       {LIB.includes(v.name) && <div class="libbar"><LibTabs /></div>}
       <main class={'main' + (LIB.includes(v.name) ? ' lib' : '') + (dir ? ' tabswitch' : '')} style={{ '--dx': `${dir * 55}%` }} key={v.name === 'collection' ? v.kind + v.key : v.name}>
@@ -329,22 +327,6 @@ export function App() {
         {v.name === 'autolyrics' && <AutoLyricsTool />}
         {v.name === 'collection' && <Collection />}
       </main>
-      {update.value && (
-        <div class="updatebar">
-          <div class="ub-text">
-            <b>Juice {update.value.version}</b>
-            <span>{update.value.notes || 'A new version is ready'}</span>
-          </div>
-          <button class={'ub-btn ' + updateState.value.phase} onClick={installUpdate} disabled={updateState.value.phase === 'downloading'}
-            style={{ '--pct': `${updateState.value.percent}%` }}>
-            <i />
-            <em>{updateState.value.phase === 'downloading' ? `${Math.max(0, updateState.value.percent)}%`
-              : updateState.value.phase === 'installing' ? 'Installing…'
-              : updateState.value.phase === 'error' ? 'Retry' : 'Update'}</em>
-          </button>
-          {updateState.value.phase === 'idle' && <button class="ub-x" aria-label="Later" onClick={dismissUpdate}>✕</button>}
-        </div>
-      )}
       <PlayerBar />
       <Sheet />
       <PlaylistMenu />

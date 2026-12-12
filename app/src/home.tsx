@@ -1,9 +1,10 @@
 import { computed } from '@preact/signals';
-import { Cover, playlistCovers } from './components';
+import { Cover, Img, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { wrappedOpen } from './wrapped';
-import { home, liked, loading, player, playlists, positions, session, tracks, trackById, view } from './store';
+import { home, liked, loading, offlineNow, player, playTapped, playlists, positions, session, tracks, trackById, view } from './store';
+import { downloaded } from './offline';
 import type { Track } from './types';
 import { credits } from './util';
 
@@ -43,7 +44,7 @@ const AlbumCard = ({ name, list, i }: { name: string; list: Track[]; i: number }
   </button>
 );
 const TrackCard = ({ t, list, i }: { t: Track; list: Track[]; i: number }) => (
-  <button class={'card' + (player.current.value?.id === t.id ? ' on' : '')} style={{ '--i': i }} onClick={() => player.playList(list, list.indexOf(t))}>
+  <button class={'card' + (player.current.value?.id === t.id ? ' on' : '') + (offlineNow.value && !(t.id in downloaded.value) ? ' unavail' : '')} style={{ '--i': i }} onClick={() => playTapped(list, list.indexOf(t))}>
     <Cover src={t.cover} />
     <div class="title">{t.title}</div>
     <div class="muted small">{credits(t)}</div>
@@ -87,7 +88,7 @@ export function Home() {
         <div class="quick">
           {quick.map((q, i) => (
             <button class={'qcard' + (q.on ? ' on' : '')} style={{ '--i': i }} onClick={q.go}>
-              {q.covers && q.covers.length >= 4 ? <span class="qmosaic">{q.covers.map((c) => <img src={c} alt="" loading="lazy" />)}</span> : (q.cover ?? q.covers?.[0]) ? <img src={q.cover ?? q.covers![0]} alt="" loading="lazy" /> : <span class="qicon"><I.Heart size={22} /></span>}
+              {q.covers && q.covers.length >= 4 ? <span class="qmosaic">{q.covers.map((c) => <Img src={c} />)}</span> : (q.cover ?? q.covers?.[0]) ? <Img src={q.cover ?? q.covers![0]} none={<span class="qicon"><I.Music size={22} /></span>} /> : <span class="qicon"><I.Heart size={22} /></span>}
               <b>{q.label}</b>
             </button>
           ))}

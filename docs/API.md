@@ -21,13 +21,14 @@ Base URL: `https://juice.maidev.dk`. All JSON. Auth = bearer token.
 | PUT | `/api/tracks/:id/cover` | raw PNG/JPEG body (≤12 MB); `?album=1` applies it to every song of the album |
 | GET/PUT/DELETE | `/api/tracks/:id/lyrics` | `{text,synced,source}`; read order: saved → `.lrc`/`.txt` next to the file → embedded tags. Synced = LRC `[mm:ss.xx]` lines |
 | POST | `/api/tracks/:id/lyrics/lookup` | asks lrclib.net (only on explicit request) and saves what it finds |
-| POST | `/api/plays` | body `{trackId}`; the app reports a song after ~30 s of real listening |
+| POST | `/api/plays` | body `{trackId, key?, secs?, at?}`; the app reports a song after ~30 s of real listening. Newer apps send a `key` per play and send it again with the growing listened time `secs` (Wrapped minutes use it; plays without `secs` count as the whole song); `at` = when it was played (queued while offline) |
 | GET | `/api/home` | → `{recent[],top[],plays}` track ids for the Home screen |
 | GET | `/api/wrapped` | the yearly look-back (plays of the current year: minutes, top songs/artists/albums/genres, busiest day, streak). `{available:false}` outside December; `/api/home` carries `wrapped: <year>\|null` |
 | POST | `/api/auth/password` | body `{current,next}`; signs out all other devices |
 | GET/DELETE | `/api/auth/sessions` | list signed-in devices / sign out all others; `DELETE /api/auth/sessions/:id` signs one out |
 | POST | `/api/upload/init` | chunked upload (big files; Cloudflare caps a request at 100 MB): body `{filename,size}` → `{id}`; then `PUT /api/upload/:id?offset=N` with raw bytes (`GET` → `{received}` to resume), then `POST /api/upload/:id/finish` with the tag fields as JSON |
 | POST | `/api/feedback` | `kind` may be `crash` (automatic reports, deduped by `signature`, capped at 20/day) |
+| GET | `/app/latest.json` | public: `{version}` = the version this server image was released as (desktop app reloads its interface when newer); 404 without `APP_VERSION`. The Android app is updated by BrochStore, the server serves no APK |
 | POST | `/api/upload` | multipart: `file` + optional `title`,`artist`,`album` → the created track (same shape as `/api/tracks` items). `413` too big, `415` not audio |
 
 - JSON endpoints: `Authorization: Bearer <token>`.

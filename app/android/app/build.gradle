@@ -7,7 +7,8 @@ android {
         applicationId "dk.maidev.juice"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // Set by the release workflow (tag v1.2.3 -> name 1.2.3, code 10203); local builds get 0.0.0 / 1.
+        // Set by the release workflow from the Git tag (v1.2.3 -> name 1.2.3, code 10203); local builds get 0.0.0-dev / 1.
+        // applicationId must NEVER change: installed apps could no longer be updated.
         versionCode = Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")
         versionName = System.getenv("APP_VERSION_NAME") ?: "0.0.0-dev"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -19,12 +20,13 @@ android {
     }
     signingConfigs {
         release {
+            // All from the workflow's environment (Gitea secrets); nothing secret lives in the repo.
             if (System.getenv("ANDROID_KEYSTORE_FILE")) {
                 storeFile file(System.getenv("ANDROID_KEYSTORE_FILE"))
-                storeType "pkcs12"
+                if (System.getenv("ANDROID_KEYSTORE_TYPE")) storeType System.getenv("ANDROID_KEYSTORE_TYPE") // e.g. pkcs12; empty = detected (JKS or PKCS12)
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "juice"
-                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "apps"
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD") // key password = keystore password unless set
             }
         }
     }

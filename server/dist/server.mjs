@@ -20625,7 +20625,6 @@ var PORT = Number(process.env.PORT ?? 8080);
 var MUSIC = path.resolve(process.env.JUICE_MUSIC_DIR ?? "/music");
 var DATA = path.resolve(process.env.JUICE_DATA_DIR ?? "/data");
 var WEB = path.resolve(process.env.JUICE_WEB_DIR ?? "./web");
-var APK_DIR = path.resolve(process.env.JUICE_APK_DIR ?? "./apk");
 var MAX_UPLOAD = Number(process.env.JUICE_MAX_UPLOAD_MB) > 0 ? Number(process.env.JUICE_MAX_UPLOAD_MB) * 1024 * 1024 : Infinity;
 var TOKEN_TTL = 180 * 24 * 3600 * 1e3;
 var AUDIO = /* @__PURE__ */ new Set([".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".aif", ".aiff", ".alac"]);
@@ -20703,6 +20702,14 @@ try {
 }
 for (const c of ["lufs REAL", "lufsTried INTEGER"]) try {
   db.exec(`ALTER TABLE tracks ADD COLUMN ${c}`);
+} catch {
+}
+for (const c of ["secs REAL", "pkey TEXT"]) try {
+  db.exec(`ALTER TABLE plays ADD COLUMN ${c}`);
+} catch {
+}
+try {
+  db.exec("CREATE INDEX IF NOT EXISTS plays_key ON plays(user, pkey)");
 } catch {
 }
 for (const c of ["device TEXT", "ip TEXT", "seen INTEGER"]) try {
@@ -21227,7 +21234,7 @@ var wrappedYear = () => {
 function wrapped(user) {
   const nowZ = zoned(wrapNow()), year = nowZ.m === 12 ? nowZ.y : null;
   if (!year) return { available: false };
-  const rows = all(`SELECT p.at, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
+  const rows = all(`SELECT p.at, p.secs, t.id, t.artist, t.artists, t.album, t.genre, t.duration FROM plays p JOIN tracks t ON t.id=p.trackId
     WHERE p.user=? AND p.at>? AND IFNULL(t.audiobook,0)=0 ORDER BY p.at`, user, Date.UTC(year, 0, 1) - 2 * 864e5);
   const bump = (m, k) => m.set(k, (m.get(k) ?? 0) + 1);
   const songs = /* @__PURE__ */ new Map(), artists2 = /* @__PURE__ */ new Map(), albums = /* @__PURE__ */ new Map(), genres = /* @__PURE__ */ new Map();
@@ -21238,7 +21245,8 @@ function wrapped(user) {
     const z = zoned(new Date(r.at));
     if (z.y !== year) continue;
     plays++;
-    seconds += r.duration || 0;
+    const len = r.duration || 0;
+    seconds += r.secs == null ? len : Math.min(r.secs, len || Infinity);
     if (!first) first = { id: r.id, at: r.at };
     const id = r.id;
     bump(songs, id);
@@ -21377,8 +21385,29 @@ async function sendCover(req, res, id) {
   if (img) return sendFile(req, res, img, img.endsWith(".png") ? "image/png" : "image/jpeg", fs2.statSync(img));
   json(res, 404, { error: "no cover" });
 }
-var GH_TOKEN = process.env.JUICE_GITHUB_TOKEN ?? "";
-var GH_REPO = process.env.JUICE_GITHUB_REPO ?? "subpv/juice";
+var GITEA_TOKEN = process.env.JUICE_GITEA_TOKEN ?? "";
+var GITEA_URL = (process.env.JUICE_GITEA_URL ?? "https://git.maidev.dk").replace(/\/+$/, "");
+var GITEA_REPO = process.env.JUICE_GITEA_REPO ?? "marlo/juice";
+var GH_TOKEN = GITEA_TOKEN ? "" : process.env.JUICE_GITHUB_TOKEN ?? "";
+var GH_REPO = process.env.JUICE_GITHUB_REPO ?? "";
+var ISSUES_ON = !!GITEA_TOKEN || !!(GH_TOKEN && GH_REPO);
+var issueTarget = GITEA_TOKEN ? `${GITEA_URL}/${GITEA_REPO}` : GH_TOKEN && GH_REPO ? `github:${GH_REPO}` : "db only";
+var giteaLabels = /* @__PURE__ */ new Map();
+async function giteaLabelIds(names) {
+  const api2 = `${GITEA_URL}/api/v1/repos/${GITEA_REPO}/labels`;
+  const h = { Authorization: `token ${GITEA_TOKEN}`, "Content-Type": "application/json" };
+  if (!giteaLabels.size) {
+    const r = await fetch(`${api2}?limit=50`, { headers: h });
+    if (r.ok) for (const l of await r.json()) giteaLabels.set(l.name, l.id);
+  }
+  const colors = { feedback: "#F76707", bug: "#e11d48", crash: "#7f1d1d", idea: "#2563eb", other: "#6b7280" };
+  for (const n of names) {
+    if (giteaLabels.has(n)) continue;
+    const r = await fetch(api2, { method: "POST", headers: h, body: JSON.stringify({ name: n, color: colors[n] ?? "#6b7280" }) });
+    if (r.ok) giteaLabels.set(n, (await r.json()).id);
+  }
+  return names.map((n) => giteaLabels.get(n)).filter((x) => x != null);
+}
 var KINDS = ["bug", "idea", "other", "crash"];
 try {
   db.exec("ALTER TABLE feedback ADD COLUMN sig TEXT");
@@ -21400,10 +21429,20 @@ async function createIssue(id, user, kind, text, meta) {
     "",
     "_Task for Claude: read this feedback, find the relevant code in `app/` or `server/`, implement it, and mention this issue in the commit._"
   ].join("\n");
+  const labels = kind === "crash" ? ["feedback", "bug", "crash"] : ["feedback", kind];
+  if (GITEA_TOKEN) {
+    const r2 = await fetch(`${GITEA_URL}/api/v1/repos/${GITEA_REPO}/issues`, {
+      method: "POST",
+      headers: { Authorization: `token ${GITEA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ title, body, labels: await giteaLabelIds(labels).catch(() => []) })
+    });
+    if (!r2.ok) throw new Error(`Gitea ${r2.status}`);
+    return (await r2.json()).html_url;
+  }
   const r = await fetch(`https://api.github.com/repos/${GH_REPO}/issues`, {
     method: "POST",
     headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "juice-server", "Content-Type": "application/json" },
-    body: JSON.stringify({ title, body, labels: kind === "crash" ? ["feedback", "bug", "crash"] : ["feedback", kind] })
+    body: JSON.stringify({ title, body, labels })
   });
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   return (await r.json()).html_url;
@@ -21899,8 +21938,19 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true });
   }
   if (p === "/api/plays" && m === "POST") {
-    const { trackId = "" } = await readJson(req);
+    const { trackId = "", key, secs: secs2, at } = await readJson(req);
     if (!get("SELECT id FROM tracks WHERE id=?", String(trackId))) return json(res, 404, { error: "unknown track" });
+    const sec = typeof secs2 === "number" && isFinite(secs2) && secs2 >= 0 ? Math.min(secs2, 86400) : null;
+    if (typeof key === "string" && key && key.length <= 64) {
+      const row = get("SELECT id FROM plays WHERE user=? AND pkey=?", user, key);
+      if (row) {
+        if (sec != null) run("UPDATE plays SET secs=MAX(IFNULL(secs,0),?) WHERE id=?", sec, row.id);
+      } else {
+        const when = typeof at === "number" && isFinite(at) ? Math.min(Date.now(), Math.max(Date.now() - 60 * 864e5, at)) : Date.now();
+        run("INSERT INTO plays(user,trackId,at,secs,pkey) VALUES(?,?,?,?,?)", user, String(trackId), when, sec, key);
+      }
+      return json(res, 200, { ok: true });
+    }
     const last = get("SELECT trackId,at FROM plays WHERE user=? ORDER BY id DESC LIMIT 1", user);
     if (!(last && last.trackId === trackId && Date.now() - last.at < 2e4)) run("INSERT INTO plays(user,trackId,at) VALUES(?,?,?)", user, String(trackId), Date.now());
     return json(res, 200, { ok: true });
@@ -21958,12 +22008,12 @@ async function api(req, res, url) {
     }
     const id = Number(run("INSERT INTO feedback(user,kind,text,meta,created,sig) VALUES(?,?,?,?,?,?)", user, kind, text, JSON.stringify(meta), Date.now(), sig).lastInsertRowid);
     let issue;
-    if (GH_TOKEN) {
+    if (ISSUES_ON) {
       try {
         issue = await createIssue(id, user, kind, text, meta);
         run("UPDATE feedback SET issue=? WHERE id=?", issue, id);
       } catch (e) {
-        console.warn("feedback -> GitHub failed:", e.message);
+        console.warn("feedback -> issue failed:", e.message);
       }
     }
     return json(res, 201, { ok: true, id, issue });
@@ -22170,20 +22220,11 @@ async function web(req, res, url) {
   res.setHeader("Cache-Control", f.includes(path.sep + "assets" + path.sep) ? "public, max-age=31536000, immutable" : "no-cache");
   sendFile(req, res, f, WEB_MIME[path.extname(f)] ?? "application/octet-stream", st);
 }
+var SERVER_VERSION = process.env.APP_VERSION || "";
 async function appFiles(req, res, url) {
-  const name = url.pathname.slice("/app/".length);
-  if (name !== "latest.json" && name !== "juice.apk") return json(res, 404, { error: "not found" });
-  const f = path.join(APK_DIR, name);
-  const st = await fsp.stat(f).catch(() => null);
-  if (!st) return json(res, 404, { error: "no release bundled" });
-  const mime = name.endsWith(".apk") ? "application/vnd.android.package-archive" : "application/json";
+  if (url.pathname !== "/app/latest.json" || !SERVER_VERSION) return json(res, 404, { error: "not found" });
   res.setHeader("Cache-Control", "no-store");
-  if (name === "latest.json") {
-    const info = JSON.parse(await fsp.readFile(f, "utf8"));
-    info.apk = `/app/juice.apk?v=${encodeURIComponent(info.version)}`;
-    return json(res, 200, info);
-  }
-  sendFile(req, res, f, mime, st);
+  return json(res, 200, { version: SERVER_VERSION });
 }
 var server = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -22209,7 +22250,7 @@ var server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 0;
-server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(",") || "-"} signup=${OIDC_ON ? "sso" : INVITE ? "on" : "off"} maxUsers=${MAX_USERS} feedback->${GH_TOKEN ? GH_REPO : "db only"}`));
+server.listen(PORT, () => console.log(`Juice listening on :${PORT}  music=${MUSIC} data=${DATA} users=${[...USERS.keys()].join(",") || "-"} signup=${OIDC_ON ? "sso" : INVITE ? "on" : "off"} maxUsers=${MAX_USERS} feedback->${issueTarget}`));
 rescan().catch(console.error);
 setInterval(() => rescan().catch(console.error), 15 * 6e4);
 /*! Bundled license information:

@@ -11,13 +11,14 @@ Permissions: the container runs as root by default, so no ACL changes are needed
 SMB user access as usual; new files are picked up by the 15-minute scan or the "Refresh library" button.
 
 ## 2. Get the image
-**Option A – GitHub Container Registry (recommended).** Push this repo to GitHub `main`; the included workflow
-(`.github/workflows/docker.yml`) publishes `ghcr.io/<your-github-user>/juice:latest`.
-If the repo/package is private, add registry credentials in TrueNAS (Apps → Configuration → Docker Registry) or make the package public.
+**Option A – Gitea registry (recommended).** Every release tag (`vX.Y.Z`) on https://git.maidev.dk/marlo/juice runs
+`.gitea/workflows/store-release.yml`, which publishes `git.maidev.dk/marlo/juice:latest` (and `:X.Y.Z`).
+If the package is private, add registry credentials in TrueNAS (Apps → Configuration → Docker Registry: registry `git.maidev.dk`,
+your Gitea user and a token with **package: Read**) or make the package public in Gitea.
 
 **Option B – build on the NAS.** System → Shell:
 ```bash
-git clone https://github.com/subpv/juice.git && cd juice
+git clone https://git.maidev.dk/marlo/juice.git && cd juice
 sudo docker build -t juice:latest .
 ```
 Then use image `juice` tag `latest` below.
@@ -28,11 +29,11 @@ Apps → Discover Apps → **Custom App**:
 | Field | Value |
 |---|---|
 | Application name | `juice` |
-| Image repository / tag | `ghcr.io/<you>/juice` / `latest` (or `juice` / `latest`) |
+| Image repository / tag | `git.maidev.dk/marlo/juice` / `latest` (or `juice` / `latest`) |
 | Environment variables | `JUICE_USERS` = `yourname:your-password` (admin account(s), `name:pw;name2:pw2`) |
 | | `JUICE_INVITE_CODE` = your invite code (people sign up in the app with it; leave unset to disable sign-up) |
 | | `JUICE_MAX_USERS` = max accounts in total, e.g. `2` for you + one friend (default 5) |
-| | `JUICE_GITHUB_TOKEN` = optional: GitHub token so in-app feedback becomes issues in your repo (see below) |
+| | `JUICE_GITEA_TOKEN` = optional: Gitea token so in-app feedback becomes issues in the repo (see below) |
 | | `JUICE_MAX_UPLOAD_MB` = optional upload cap in MB (default: no limit) |
 | Port | container `8080` → node port `30080` (any free port) |
 | Storage 1 | Host Path: your `music` dataset → mount path `/music` |
@@ -75,19 +76,20 @@ Which Juice account? The server looks at the Authentik username and e-mail: if o
 - Joining needs the invite code **and** a free slot (`JUICE_MAX_USERS`). After your friend has joined, remove `JUICE_INVITE_CODE`
   from the app config to switch sign-up off completely.
 - Login and invite-code guesses are rate-limited (10 tries / 10 min per address). Sign-out revokes the login token.
-- Public on purpose: the website/app code and the APK (`/app/juice.apk`). They contain no music and no secrets.
+- Public on purpose: the website/app code and the server's version number (`/app/latest.json`). They contain no music and no secrets. The Android app comes from BrochStore (store.maidev.dk), not from the server.
 - All accounts share one library and can edit/delete any song. Only give accounts to people you trust.
 
-## Feedback → GitHub issues (so Claude can read it)
+## Feedback → Gitea issues (so Claude can read it)
 The app's "Send feedback" button stores every message on the server (`/data/juice.db`, export at `/api/feedback.md`).
-To also create a GitHub issue labelled `feedback` for each one (screen, app version, platform and playing song included):
-1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-   Repository access: only `subpv/juice`. Permissions: **Issues → Read and write**.
-2. Add `JUICE_GITHUB_TOKEN: "<token>"` to the app's environment (and `JUICE_GITHUB_REPO: "owner/name"` if the repo is not `subpv/juice`). Restart the app.
-3. To act on feedback, tell Claude: "read the open feedback issues in subpv/juice and implement them".
+To also create a Gitea issue labelled `feedback` for each one (screen, app version, platform and playing song included):
+1. Gitea (https://git.maidev.dk) → your avatar → Settings → Applications → **Generate New Token**.
+   Permissions: **issue → Read and Write** (nothing else needed).
+2. Add `JUICE_GITEA_TOKEN: "<token>"` to the app's environment (`JUICE_GITEA_REPO` defaults to `marlo/juice`, `JUICE_GITEA_URL` to `https://git.maidev.dk`). Restart the app.
+   The labels (`feedback`, `bug`, `idea`, …) are created automatically on the first message.
+3. To act on feedback, tell Claude: "read the open feedback issues in marlo/juice and implement them".
 
 ## Automatic updates (Watchtower)
-Add a second service next to `juice` in the Custom App YAML. It checks GHCR every hour and restarts Juice when a new `:latest` image exists:
+Add a second service next to `juice` in the Custom App YAML. It checks the registry every hour and restarts Juice when a new `:latest` image exists:
 
 ```yaml
   watchtower:

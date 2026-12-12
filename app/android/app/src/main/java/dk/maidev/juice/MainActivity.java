@@ -19,7 +19,6 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(InstallerPlugin.class);
         registerPlugin(AutoPlugin.class);
         super.onCreate(savedInstanceState);
         // dark status + navigation bars that match the app, with light icons
