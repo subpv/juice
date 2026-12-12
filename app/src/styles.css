@@ -604,3 +604,7 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .row-btn.danger{color:#ff8a8a}
 .main.dragging>*{visibility:hidden}
 .dlchip{display:inline-flex;align-items:center;gap:6px}
+
+/* long lists: rows far off screen are not drawn until scrolled near (2000 songs scroll smoothly) */
+.tracks>.track:not(.thead):nth-child(n+30){content-visibility:auto;contain-intrinsic-size:auto 56px}
+.grid>.card:nth-child(n+24){content-visibility:auto;contain-intrinsic-size:auto 220px}

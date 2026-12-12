@@ -4,6 +4,7 @@ import * as I from './icons';
 import {
   createPlaylist, deletePlaylist, rescanLibrary, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout, account, artistImg,
+  isAlbum,
 } from './store';
 import { DEFAULT_SERVER, authConfig, login, register, ssoStartUrl, type AuthConfig, type Device } from './api';
 import { computed, signal } from '@preact/signals';
@@ -44,7 +45,7 @@ const sortedSongs = computed(() => {
   if (by === 'artist') return l.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || byTrackNo(a, b));
   return l.sort((a, b) => collator.compare(a.title, b.title));
 });
-const albumGroups = computed(() => groupBy(music.value, 'album'));
+const albumGroups = computed(() => groupBy(music.value, 'album').filter(([, l]) => l.length > 1)); // 1 song = not an album
 const hoerGroups = computed(() => groupBy(hoerspiele.value, 'album'));
 const artistList = computed(() => artistIndex(music.value));
 
@@ -202,7 +203,7 @@ export function Collection() {
   const first = list[0];
   const meta = v.kind === 'album'
     ? [first?.artist, (first?.date ?? first?.year)?.toString().slice(0, 4), first?.genre].filter(Boolean)
-    : v.kind === 'artist' ? [`${new Set(list.map((t) => t.album)).size} albums`] : [];
+    : v.kind === 'artist' ? (() => { const n = new Set(list.map((t) => t.album).filter(isAlbum)).size; return n ? [`${n} album${n === 1 ? '' : 's'}`] : []; })() : [];
   meta.push(`${list.length} song${list.length === 1 ? '' : 's'}`, fmtLong(total));
   const covers = [...new Set(list.map((t) => t.cover).filter(Boolean))] as string[];
   return (

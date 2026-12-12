@@ -3,14 +3,14 @@ import { Cover, Img, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { wrappedOpen } from './wrapped';
-import { home, liked, loading, offlineNow, player, playTapped, playlists, positions, session, tracks, trackById, view } from './store';
+import { home, isAlbum, liked, loading, offlineNow, player, playTapped, playlists, positions, session, tracks, trackById, view } from './store';
 import { downloaded } from './offline';
 import type { Track } from './types';
 import { credits } from './util';
 
 function albumsOf(list: Track[], max: number) {
   const seen = new Map<string, Track[]>();
-  for (const t of list) { const a = seen.get(t.album); if (a) a.push(t); else seen.set(t.album, [t]); }
+  for (const t of list) { if (!isAlbum(t.album)) continue; const a = seen.get(t.album); if (a) a.push(t); else seen.set(t.album, [t]); }
   return [...seen.entries()].slice(0, max);
 }
 
@@ -19,6 +19,7 @@ const topTracks = computed(() => (home.value?.top ?? []).map((id) => trackById.v
 const addedAlbums = computed(() => {
   const byAlbum = new Map<string, { list: Track[]; at: number }>();
   for (const t of tracks.value) {
+    if (!isAlbum(t.album)) continue;
     const e = byAlbum.get(t.album) ?? { list: [], at: 0 };
     e.list.push(t); e.at = Math.max(e.at, t.added ?? 0); byAlbum.set(t.album, e);
   }

@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
-  positions, offlineNow, playTapped,
+  positions, offlineNow, playTapped, isAlbum,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
 import { askForm, askText } from './dialog';
 import { download, downloaded, downloading, removeDownload } from './offline';
-import { cachedImg, peekImg } from './imgcache';
+import { cachedImg, peekImg, rememberImg } from './imgcache';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
@@ -40,7 +40,7 @@ export function Img({ src, class: cls, onLoad, lazy = true, none = null }: { src
   if (!url) return <>{none}</>;
   return <img src={url} class={cls} alt="" loading={lazy ? 'lazy' : undefined} decoding="async" draggable={false}
     ref={(el) => { if (el?.complete && el.naturalWidth) onLoad?.(el); }}
-    onLoad={(e) => onLoad?.(e.currentTarget as HTMLImageElement)}
+    onLoad={(e) => { onLoad?.(e.currentTarget as HTMLImageElement); if (src && url === src) rememberImg(src); }}
     onError={() => { if (!src || failed === src) return; setFailed(src); cachedImg(src).then((u) => setAlt({ for: src, url: u })); }} />;
 }
 const fadeIn = (el: HTMLImageElement) => el.classList.add('in');
@@ -132,7 +132,11 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
   const [limit, setLimit] = useState(() => Math.max(40, Math.ceil((((window as any).__scrollWant as number) || 0) / 40) + 30)); // reopening a page scrolled far down: render down to there at once
   useEffect(() => {
     if (limit >= list.length) return;
-    const id = setTimeout(() => setLimit((l) => l + 150), 40);
+    // grow when the phone is idle, in steps of 300 rows (each step redraws the list: too small = many redraws, too big = a tap waits)
+    const ric = (window as any).requestIdleCallback as ((f: () => void, o?: object) => number) | undefined;
+    const grow = () => setLimit((l) => l + 300);
+    if (ric) { const id = ric(grow, { timeout: 300 }); return () => (window as any).cancelIdleCallback(id); }
+    const id = setTimeout(grow, 40);
     return () => clearTimeout(id);
   }, [limit, list.length]);
   const cur = player.current.value;
@@ -180,7 +184,7 @@ export function TrackList({ list, context, playlistId, trackNos }: { list: Track
             <div class="title">{t.title}<LiveTag t={t} /></div>
             <div class="muted small">{t.id in dl && <span class="dlmark" title="Downloaded"><I.Download size={12} /></span>}{t.id in dling && <span class="dlring" style={{ '--p': `${Math.round(dling[t.id] * 100)}%` }} aria-label="Downloading" />}{t.audiobook && positions.value[t.id] ? <span class="resume">Continue at {fmt(positions.value[t.id].pos)} · </span> : null}{credits(t)}</div>
           </div>
-          <div class="muted album">{t.album}</div>
+          <div class="muted album">{isAlbum(t.album) ? t.album : ''}</div>
           <button class={'icon' + (likedSet.has(t.id) ? ' on' : '')} aria-label="Like" onClick={(e) => { e.stopPropagation(); toggleLike(t.id); }}><I.Heart on={likedSet.has(t.id)} /></button>
           <span class="muted dur">{fmt(t.duration)}</span>
           {playlistId && playlistId !== 'liked' && orderEditing.value === playlistId ? (
@@ -403,7 +407,7 @@ export function PlayerBar() {
             (e.currentTarget as HTMLElement).appendChild(h); setTimeout(() => h.remove(), 700);
           }}><Cover src={t.cover} size={Math.min(window.innerWidth - 64, 360)} /></div>
           <div class="npinfo">
-            <div key={t.id} class="swapin"><div class="title big">{t.title}</div><div class="muted">{credits(t)} · {t.album}</div></div>
+            <div key={t.id} class="swapin"><div class="title big">{t.title}</div><div class="muted">{credits(t)}{isAlbum(t.album) ? ` · ${t.album}` : ''}</div></div>
             <button class={'icon' + (liked.value.has(t.id) ? ' on' : '')} aria-label="Like" onClick={() => toggleLike(t.id)}><I.Heart size={26} on={liked.value.has(t.id)} /></button>
           </div>
           <Seek />

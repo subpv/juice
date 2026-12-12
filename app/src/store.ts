@@ -34,6 +34,13 @@ export const account = () => { if (!(backend instanceof HttpBackend)) throw new 
 export const artistImages = signal<Record<string, number>>({});
 export const artistImg = (key: string) => (key in artistImages.value && session.value ? account().artistImageUrl(key, artistImages.value[key]) : undefined);
 export const trackById = computed(() => new Map(tracks.value.map((t) => [t.id, t])));
+/** How many songs each album name has. An album needs at least 2 songs: a single song with its own "album" is just a song. */
+export const albumSizes = computed(() => {
+  const m = new Map<string, number>();
+  for (const t of tracks.value) if (!t.audiobook) m.set(t.album, (m.get(t.album) ?? 0) + 1);
+  return m;
+});
+export const isAlbum = (name: string | undefined) => !!name && (albumSizes.value.get(name) ?? 0) > 1;
 export const liked = computed(() => new Set(playlists.value.find((p) => p.id === 'liked')?.trackIds ?? []));
 
 export function showToast(msg: string) {
@@ -98,7 +105,7 @@ export async function refresh() {
     try { localStorage.setItem('juice.lib', JSON.stringify({ user: s.user, tracks: t, playlists: playlists.value })); } catch { /* too big: skip cache */ }
     offlineMode.value = false; probeTok++;
     sendPlays(); // plays heard while offline (or before the app was closed)
-    art.then(() => keepImages([...t.map((x) => x.cover), ...Object.keys(artistImages.value).map(artistImg)].filter(Boolean) as string[]));
+    art.then(() => keepImages([...Object.keys(artistImages.value).map(artistImg), ...t.map((x) => x.cover)].filter(Boolean) as string[]));
   } catch (e) {
     if (e instanceof TypeError || !navigator.onLine) { offlineMode.value = true; warmImages(); } // no connection: not an error, just offline mode
     else if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
