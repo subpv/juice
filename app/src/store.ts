@@ -5,7 +5,8 @@ import {
   AuthError, HttpBackend, loadSession, saveSession,
   type Backend, type Session,
 } from './api';
-import { isDownloaded, localCovers, localUrl, online } from './offline';
+import { isDownloaded, localUrl, online } from './offline';
+import { cachedImg, keepImages } from './imgcache';
 import type { Playlist, Repeat, Track, Transition, UploadMeta, View } from './types';
 
 export const session = signal<Session | null>(loadSession());
@@ -13,6 +14,8 @@ export const tracks = signal<Track[]>([]);
 export const playlists = signal<Playlist[]>([]);
 export const loading = signal(false);
 export const error = signal('');
+/** The server could not be reached: the app runs on the saved library (offline mode). */
+export const offlineMode = signal(false);
 export const view = signal<View>({ name: 'home' });
 export const query = signal('');
 export const toast = signal('');
@@ -40,6 +43,7 @@ export function logout() {
   playlists.value = [];
   localStorage.removeItem('juice.last');
   localStorage.removeItem('juice.lib');
+  localStorage.removeItem('juice.artimg');
   home.value = null;
   positions.value = {};
   artistImages.value = {};
@@ -53,7 +57,9 @@ export async function refresh() {
   if (!tracks.value.length) { // show the last known library at once; the fresh one replaces it a moment later
     try {
       const c = JSON.parse(localStorage.getItem('juice.lib') ?? 'null');
-      if (c?.user === s.user && Array.isArray(c.tracks)) { tracks.value = c.tracks; playlists.value = c.playlists ?? []; player.restore(new Map(c.tracks.map((x: Track) => [x.id, x]))); offlineCovers(); }
+      if (c?.user === s.user && Array.isArray(c.tracks)) { tracks.value = c.tracks; playlists.value = c.playlists ?? []; player.restore(new Map(c.tracks.map((x: Track) => [x.id, x]))); }
+      const a = JSON.parse(localStorage.getItem('juice.artimg') ?? 'null');
+      if (a?.user === s.user && a.images && !Object.keys(artistImages.value).length) artistImages.value = a.images;
     } catch { /* ignore */ }
   }
   loading.value = true;
@@ -61,26 +67,25 @@ export async function refresh() {
   try {
     loadHome();
     loadPositions();
-    if (backend instanceof HttpBackend) backend.listArtistImages().then((m) => (artistImages.value = m)).catch(() => {});
+    const art = backend instanceof HttpBackend ? backend.listArtistImages().then((m) => {
+      artistImages.value = m;
+      try { localStorage.setItem('juice.artimg', JSON.stringify({ user: s.user, images: m })); } catch { /* ignore */ }
+    }).catch(() => {}) : Promise.resolve();
     const [t, p] = await Promise.all([backend.listTracks(), backend.listPlaylists()]);
     tracks.value = t;
     player.restore(new Map(t.map((x) => [x.id, x])));
     playlists.value = p.some((x) => x.id === 'liked') ? p : [{ id: 'liked', name: 'Liked Songs', trackIds: [] }, ...p];
     try { localStorage.setItem('juice.lib', JSON.stringify({ user: s.user, tracks: t, playlists: playlists.value })); } catch { /* too big: skip cache */ }
-    offlineCovers();
+    offlineMode.value = false;
+    art.then(() => keepImages([...t.map((x) => x.cover), ...Object.keys(artistImages.value).map(artistImg)].filter(Boolean) as string[]));
   } catch (e) {
-    if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
+    if (e instanceof TypeError || !navigator.onLine) offlineMode.value = true; // no connection: not an error, just offline mode
+    else if (!(e instanceof AuthError)) error.value = (e as Error).message || 'Could not load library';
   } finally {
     loading.value = false;
   }
 }
 
-async function offlineCovers() {
-  if (online.value) return;
-  const m = await localCovers(tracks.value.map((t) => t.id));
-  if (m.size) tracks.value = tracks.value.map((t) => (m.has(t.id) ? { ...t, cover: m.get(t.id) } : t));
-}
-addEventListener('offline', () => offlineCovers());
 addEventListener('online', () => refresh());
 
 interface HomeData { recent: string[]; top: string[]; plays: number; wrapped?: number | null }
@@ -615,8 +620,9 @@ const NATIVE = !!(window as any).Capacitor?.isNativePlatform?.();
 /** A cover as a small JPEG data URL (for the Android media controls), or null when it can't be had. */
 async function coverData(url: string): Promise<string | null> {
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
+    let r = await fetch(url, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!r?.ok) { const u = await cachedImg(url); r = u ? await fetch(u) : null; } // offline: the saved copy
+    if (!r?.ok) return null;
     const bmp = await createImageBitmap(await r.blob());
     const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');

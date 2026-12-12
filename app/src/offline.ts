@@ -15,7 +15,6 @@ const supported = typeof caches !== 'undefined';
 export const offlineSupported = supported;
 
 const urls = new Map<string, string>();
-const coverUrls = new Map<string, string>();
 
 export const isDownloaded = (id: string) => id in downloaded.value;
 export const totalBytes = () => Object.values(downloaded.value).reduce((a, b) => a + b, 0);
@@ -29,24 +28,6 @@ export async function localUrl(id: string): Promise<string | null> {
   const u = URL.createObjectURL(await r.blob());
   urls.set(id, u);
   return u;
-}
-
-export async function localCovers(ids: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (!supported) return out;
-  const c = await caches.open(CACHE);
-  for (const id of ids) {
-    if (!isDownloaded(id)) continue;
-    let u = coverUrls.get(id);
-    if (!u) {
-      const r = await c.match(keyOf(id, 'c'));
-      if (!r) continue;
-      u = URL.createObjectURL(await r.blob());
-      coverUrls.set(id, u);
-    }
-    out.set(id, u);
-  }
-  return out;
 }
 
 async function fetchWithProgress(url: string, onProgress: (f: number) => void) {
@@ -99,12 +80,12 @@ export async function downloadMany(list: Track[], onEach?: (done: number, total:
 
 export async function removeDownload(id: string) {
   if (supported) { const c = await caches.open(CACHE); await c.delete(keyOf(id, 'a')); await c.delete(keyOf(id, 'c')); }
-  for (const m of [urls, coverUrls]) { const u = m.get(id); if (u) { URL.revokeObjectURL(u); m.delete(id); } }
+  const u = urls.get(id); if (u) { URL.revokeObjectURL(u); urls.delete(id); }
   const d = { ...downloaded.value }; delete d[id]; downloaded.value = d; saveIndex();
 }
 export async function removeAllDownloads() {
   if (supported) await caches.delete(CACHE);
-  for (const m of [urls, coverUrls]) { for (const u of m.values()) URL.revokeObjectURL(u); m.clear(); }
+  for (const u of urls.values()) URL.revokeObjectURL(u); urls.clear();
   downloaded.value = {}; saveIndex();
 }
 

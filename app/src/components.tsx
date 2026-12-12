@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import * as I from './icons';
 import {
   addToPlaylist, artistImg, deleteTrack, refresh, trackById, createPlaylist, liked, movePlaylistTrack, player, playlists, removeFromPlaylist, showToast, toggleLike, view,
-  positions,
+  positions, offlineMode,
 } from './store';
 import type { Track } from './types';
 import { queueOpen } from './queue';
@@ -12,12 +12,41 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { fmt, credits } from './util';
 import { askForm, askText } from './dialog';
 import { download, downloaded, downloading, online, removeDownload } from './offline';
+import { cachedImg, peekImg } from './imgcache';
 import { LyricsPane, editing, lyricsEditing, lyricsOn } from './edit';
 import { buzz, dismissDown, gesture, justSwiped, swiped } from './gestures';
 
+/** The picture at src; when the server can't be reached, the copy saved on this device (imgcache.ts). Null when there is neither. */
+function useImg(src?: string): string | undefined {
+  const [alt, setAlt] = useState<{ for?: string; url: string | null }>({ url: null });
+  const mine = alt.for === src ? alt.url : undefined; // undefined = still asking, null = no saved copy
+  const offline = !online.value || offlineMode.value;
+  useEffect(() => {
+    if (src && offline && !peekImg(src)) cachedImg(src).then((url) => setAlt({ for: src, url }));
+  }, [src, offline]);
+  if (!src) return undefined;
+  const saved = peekImg(src);
+  if (saved) return saved;
+  if (offline) return mine ?? undefined;
+  return mine === null ? undefined : src;
+}
+/** An <img> that falls back to the saved copy (or hides) when its picture can't be loaded. */
+export function Img({ src, class: cls, onLoad, lazy = true, none = null }: { src?: string; class?: string; onLoad?: (el: HTMLImageElement) => void; lazy?: boolean; none?: ComponentChildren }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const [alt, setAlt] = useState<{ for?: string; url: string | null }>({ url: null });
+  const shown = useImg(src);
+  const fallback = alt.for === src ? alt.url : undefined;
+  const url = failed === src ? fallback ?? undefined : shown;
+  if (!url) return <>{none}</>;
+  return <img src={url} class={cls} alt="" loading={lazy ? 'lazy' : undefined} decoding="async" draggable={false}
+    ref={(el) => { if (el?.complete && el.naturalWidth) onLoad?.(el); }}
+    onLoad={(e) => onLoad?.(e.currentTarget as HTMLImageElement)}
+    onError={() => { if (!src || failed === src) return; setFailed(src); cachedImg(src).then((u) => setAlt({ for: src, url: u })); }} />;
+}
+const fadeIn = (el: HTMLImageElement) => el.classList.add('in');
 export const Cover = ({ src, size, round }: { src?: string; size?: number; round?: boolean }) => (
   <div class={'cover' + (round ? ' round' : '')} style={size ? { width: size, height: size } : undefined}>
-    {src ? <img src={src} alt="" loading="lazy" decoding="async" draggable={false} ref={(el) => { if (el?.complete && el.naturalWidth) el.classList.add('in'); }} onLoad={(e) => (e.currentTarget as HTMLElement).classList.add('in')} /> : <I.Music size={Math.round((size ?? 48) / 2.2)} />}
+    <Img src={src} onLoad={fadeIn} none={<I.Music size={Math.round((size ?? 48) / 2.2)} />} />
   </div>
 );
 
@@ -35,7 +64,7 @@ export function playlistCovers(p: { id: string; trackIds: string[] }): string[] 
 export const PlaylistCover = ({ p, round }: { p: { id: string; trackIds: string[] }; round?: boolean }) => {
   const cv = playlistCovers(p);
   return cv.length === 4
-    ? <div class="cover"><div class="mosaic">{cv.map((c) => <img src={c} alt="" decoding="async" loading="lazy" />)}</div></div>
+    ? <div class="cover"><div class="mosaic">{cv.map((c) => <Img src={c} />)}</div></div>
     : <Cover src={cv[0]} round={round} />;
 };
 

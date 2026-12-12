@@ -613,3 +613,7 @@ html{scrollbar-color:#3a3a46 transparent;scrollbar-width:thin}
 .wrapped .w-close,.wrapped .w-mute{z-index:5}
 .row-btn.danger{color:#ff8a8a}
 .main.dragging>*{visibility:hidden}
+.dlchip{display:inline-flex;align-items:center;gap:6px}
+.offlinenote{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--hover);border-radius:14px;padding:12px 14px;margin:0 0 12px}
+.offlinenote>div{display:flex;flex-direction:column;flex:1;min-width:150px}
+.offdot{width:10px;height:10px;border-radius:50%;background:#8a8a8a;box-shadow:0 0 0 4px #8a8a8a33;flex:none}

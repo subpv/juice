@@ -1,8 +1,8 @@
-import { Cover, PageHead, PlaylistCover, TrackList, playlistCovers, orderEditing } from './components';
+import { Cover, Img, PageHead, PlaylistCover, TrackList, playlistCovers, orderEditing } from './components';
 import { buzz, dismissDown } from './gestures';
 import * as I from './icons';
 import {
-  createPlaylist, deletePlaylist, rescanLibrary, error, liked, loading, playlists, player, query, refresh, renamePlaylist,
+  createPlaylist, deletePlaylist, rescanLibrary, error, offlineMode, liked, loading, playlists, player, query, refresh, renamePlaylist,
   session, startSession, tracks, trackById, view, logout, account, artistImg,
 } from './store';
 import { DEFAULT_SERVER, authConfig, login, register, ssoStartUrl, type AuthConfig, type Device } from './api';
@@ -15,7 +15,7 @@ import { feedbackOpen, platform } from './feedback';
 import { editing } from './edit';
 import { transitionFor } from './fxui';
 import { crossfadeSecs, levelling } from './store';
-import { downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
+import { online, downloadMany, downloaded, downloading, fmtBytes, offlineSupported, removeAllDownloads, removeDownload, totalBytes } from './offline';
 import { songCount, artistIndex, artistKey, byTrackNo, fmtLong, groupBy, parseFilename } from './util';
 import { uploadTrack, showToast } from './store';
 import { useEffect, useState } from 'preact/hooks';
@@ -36,9 +36,10 @@ const music = computed(() => tracks.value.filter((t) => !t.audiobook));
 const hoerspiele = computed(() => tracks.value.filter((t) => t.audiobook));
 const songKind = signal<'all' | 'normal' | 'live'>((localStorage.getItem('juice.kind') as 'all' | 'normal' | 'live') || 'all');
 const hasLive = computed(() => music.value.some((t) => t.live));
+const dlOnly = signal(localStorage.getItem('juice.dlonly') === '1');
 const sortedSongs = computed(() => {
-  const by = songSort.value, kind = hasLive.value ? songKind.value : 'all';
-  const l = music.value.filter((t) => kind === 'all' || (kind === 'live') === !!t.live);
+  const by = songSort.value, kind = hasLive.value ? songKind.value : 'all', dl = dlOnly.value ? downloaded.value : null;
+  const l = music.value.filter((t) => (kind === 'all' || (kind === 'live') === !!t.live) && (!dl || t.id in dl));
   if (by === 'recent') return l.sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
   if (by === 'artist') return l.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || byTrackNo(a, b));
   return l.sort((a, b) => collator.compare(a.title, b.title));
@@ -59,15 +60,25 @@ export function Songs() {
           ))}
         </div>
       )}
-      {hasLive.value && (
-        <div class="chips sorts" role="tablist" aria-label="Song version">
-          {([['all', 'All'], ['normal', 'Normal'], ['live', 'Live']] as const).map(([k, label]) => (
+      {(hasLive.value || offlineSupported) && (
+        <div class="chips sorts" role="tablist" aria-label="Song filter">
+          {hasLive.value && ([['all', 'All'], ['normal', 'Normal'], ['live', 'Live']] as const).map(([k, label]) => (
             <button class={'chip' + (songKind.value === k ? ' on' : '')} onClick={() => { songKind.value = k; localStorage.setItem('juice.kind', k); }}>{label}</button>
           ))}
+          {offlineSupported && <button class={'chip dlchip' + (dlOnly.value ? ' on' : '')} aria-pressed={dlOnly.value} onClick={() => { dlOnly.value = !dlOnly.value; localStorage.setItem('juice.dlonly', dlOnly.value ? '1' : '0'); }}><I.Download size={16} /> Downloaded</button>}
+        </div>
+      )}
+      {offlineMode.value && online.value && ( // phone offline: the banner at the top already says so
+        <div class="offlinenote">
+          <span class="offdot" aria-hidden="true" />
+          <div><b>Offline mode</b><span class="muted small">Can’t reach your server right now. {Object.keys(downloaded.value).length ? 'Downloaded songs play as usual.' : 'Download songs to play them without a connection.'}</span></div>
+          {!dlOnly.value && Object.keys(downloaded.value).length > 0 && <button class="link small" onClick={() => { dlOnly.value = true; localStorage.setItem('juice.dlonly', '1'); }}>Show downloaded</button>}
+          <button class="link small" onClick={refresh}>Try again</button>
         </div>
       )}
       {error.value && <p class="err">{error.value} <button class="link" onClick={refresh}>Retry</button></p>}
-      {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value || hasLive.value ? <TrackList list={list} /> : (
+      {dlOnly.value && !list.length && !loading.value && <p class="muted">No downloaded songs{songKind.value !== 'all' && hasLive.value ? ' here' : ''} yet. Open a song’s ⋮ menu or an album to download.</p>}
+      {loading.value && !list.length ? <div class="tracks">{Array.from({ length: 8 }, (_, i) => <div class="track skeleton" style={{ animationDelay: `${i * 80}ms` }}><span /><i /><div class="meta"><b /><b /></div></div>)}</div> : list.length || error.value || hasLive.value || dlOnly.value ? <TrackList list={list} /> : (
         <div class="emptystate">
           <img src="/favicon.svg" alt="" width="72" height="72" />
           <h2>Your library is empty</h2>
@@ -208,7 +219,7 @@ export function Collection() {
       <section class="hero">
         <div class={'herocover' + (v.kind === 'artist' ? ' round' : '')}>
           {v.kind === 'playlist' && pl
-            ? (() => { const pc = playlistCovers(pl); return pc.length === 4 ? <div class="mosaic">{pc.map((c) => <img src={c} alt="" decoding="async" />)}</div> : <Cover src={pc[0]} />; })()
+            ? (() => { const pc = playlistCovers(pl); return pc.length === 4 ? <div class="mosaic">{pc.map((c) => <Img src={c} lazy={false} />)}</div> : <Cover src={pc[0]} />; })()
             : <Cover src={(v.kind === 'artist' ? artistImg(v.key) : undefined) ?? covers[0]} round={v.kind === 'artist'} />}
         </div>
         <div class="herotext">

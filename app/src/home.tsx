@@ -1,5 +1,5 @@
 import { computed } from '@preact/signals';
-import { Cover, playlistCovers } from './components';
+import { Cover, Img, playlistCovers } from './components';
 import { shelfScroll } from './gestures';
 import * as I from './icons';
 import { wrappedOpen } from './wrapped';
@@ -87,7 +87,7 @@ export function Home() {
         <div class="quick">
           {quick.map((q, i) => (
             <button class={'qcard' + (q.on ? ' on' : '')} style={{ '--i': i }} onClick={q.go}>
-              {q.covers && q.covers.length >= 4 ? <span class="qmosaic">{q.covers.map((c) => <img src={c} alt="" loading="lazy" />)}</span> : (q.cover ?? q.covers?.[0]) ? <img src={q.cover ?? q.covers![0]} alt="" loading="lazy" /> : <span class="qicon"><I.Heart size={22} /></span>}
+              {q.covers && q.covers.length >= 4 ? <span class="qmosaic">{q.covers.map((c) => <Img src={c} />)}</span> : (q.cover ?? q.covers?.[0]) ? <Img src={q.cover ?? q.covers![0]} none={<span class="qicon"><I.Music size={22} /></span>} /> : <span class="qicon"><I.Heart size={22} /></span>}
               <b>{q.label}</b>
             </button>
           ))}
